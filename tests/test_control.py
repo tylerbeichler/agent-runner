@@ -476,6 +476,13 @@ def test_first_message_typed_after_remote_control():
         argv = K.control_argv(3, 'sid', False, ask=ask, typed=True)
         eq(argv[1], K.control_ask(ask), 'Remote Control off: the positional prompt stays')
         eq(KF.CONTROL_FIRST[0], '', 'nothing to type')
+        dashed = '- first item\n- second item'  # claude read a leading "-" as an unknown option and exited
+        argv = K.control_argv(3, 'sid', False, ask=dashed, typed=False)
+        eq(argv[1], '--session-id', 'a message opening with "-" is not the first argument')
+        eq(argv[-2:], ['--', K.control_ask(dashed)], 'it follows "--" at the end, read as text')
+        check(argv.count('--') == 1, 'one "--" only', argv)
+        argv = K.control_argv(3, 'sid', False, ask='plain', typed=False)
+        check('--' not in argv, 'a plain message gets no "--"', argv)
 
     from agent_runner import cmds
     calls = []

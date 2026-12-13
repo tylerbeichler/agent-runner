@@ -387,11 +387,13 @@ def control_argv(n: int, sid: str, resume: bool, ask: str = '', images: list[str
     remote = remote_on()
     if first and remote and (first_typed(n) if typed is None else typed):  # B147: typed in once RC is up
         CONTROL_FIRST[0], first = first[0], []
-    return [plat.exe(C.run['agent']), *first,
+    dashed = first and first[0].startswith('-')  # a message opening "- item" would read as an unknown option
+    return [plat.exe(C.run['agent']), *([] if dashed else first),
             '--resume' if resume else '--session-id', sid, '--model', control_model(),
             '--permission-mode', 'bypassPermissions',
             '--settings', str(control_settings()), '--add-dir', str(control_skills_dir()),
-            *(['--remote-control', control_name(n, ask_text, images)] if remote else [])]
+            *(['--remote-control', control_name(n, ask_text, images)] if remote else []),
+            *(['--', *first] if dashed else [])]
 
 
 def control_live(n: int) -> int:
