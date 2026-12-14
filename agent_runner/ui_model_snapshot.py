@@ -40,7 +40,7 @@ _CHAT_STATE: dict[str, tuple[tuple, dict]] = {}  # transcript -> (its size and t
 
 def chat_state(n: int, sid: str) -> dict:
     """F128: control session `n`'s state for its row: {'link', 'last' (who spoke last), 'at' (its last activity, epoch
-    s, 0 unknown), 'needs_reply' (Claude spoke last and its message has an open question), 'renamed', 'title' (the
+    s, 0 unknown), 'needs_reply' (B1094: a question of it waits under Needs you: filed and open, or its option-tasks question listed there), 'renamed', 'title' (the
     person's own name for it), and for one on the harness loop 'model' (F406g: its provider's name and model)}. Read again only when its transcript changed."""
     out = {'link': '', 'last': '', 'at': 0, 'needs_reply': False, 'renamed': False, 'title': ''}
     try:
@@ -65,14 +65,31 @@ def chat_state(n: int, sid: str) -> dict:
         name, renamed = person_name(n, st.get('title') or ''), K.control_renamed(st, n)
         out.update(link=K.control_link(st.get('bridge') or ''), last=st.get('last') or '', at=int(st.get('at') or 0),
                    renamed=renamed, title=name or (st.get('title') or '' if renamed else ''))
-        if st.get('last') == 'claude':
-            out['needs_reply'] = bool(K.decide_question(st['text']) or K.open_question(st['text'], K.control_cfg()['open']))
+        out['needs_reply'] = waits_filed(sid) or bool(out.get('question') and chat_question_need(n, out))  # B1094: as Needs you
         if out['needs_reply'] and U.queue_answered(f'c{n}', out['at']):  # B983: a tap answered it (a queued line)
             out['needs_reply'] = False
             out.pop('question', None)
     except Exception:  # noqa: BLE001 - a nicety of the row: a missing transcript or backend leaves it plain
         pass
     return out
+
+
+def chat_question_need(n: int, row: dict) -> bool:
+    """B1094: is chat `n`'s option-tasks question, not filed yet, one of Home's Needs you rows (`chat_needs`)?"""
+    from agent_runner import chat_question
+    return bool(chat_question.chat_needs([{**row, 'name': f'c{n}'}]))
+
+
+def waits_filed(sid: str) -> bool:
+    """B1094: does a question chat session `sid` filed still wait as an open (not shelved) Needs you item?"""
+    from agent_runner import chat_question, plan as P
+    tids = {t for t in chat_question.needs(sid).values() if t} if sid else set()
+    if not tids:
+        return False
+    try:
+        return bool(tids & {a[1] for a in P.asks(S.C.todo) if a[0] == 'DECIDE'})
+    except (SystemExit, OSError):
+        return True
 
 
 def chat_quiet() -> float:
@@ -210,7 +227,7 @@ def closed_rows(listed: set[str] = frozenset()) -> list[dict]:
         row = {'name': f'c{n}', 'task': '', 'title': given_title(control_given(n), n), 'minutes': None,
                'state': 'closed', 'files': [], 'terminal': '', **U.chat_row(n, sid), 'closed': True}
         row['at'] = row.get('at') or int(at)
-        row['needs_reply'] = False
+        row['needs_reply'] = bool(row.get('needs_reply'))  # B1090: a question it ends on keeps it up top
         out.append(row)
     return out
 
@@ -316,6 +333,10 @@ def status_rows(up: bool, st: dict, progress: str, login: str | None = None) -> 
     for k, said in (('paused', 'paused'), ('stopping', 'stopping: finishing the running tasks')):
         if up and st.get(k):
             out.append(said)
+    if up:  # F717: a pause over 30 min, or the run-alone hold, as `status` says it (status.pause_line)
+        from agent_runner.status import pause_line
+        if line := pause_line(st, time.time()).strip():
+            out.append(line)
     try:
         if line := U.no_settings(st=st if up else None) or no_gate_line():
             out.append(line)
@@ -341,6 +362,19 @@ def run_state(up: bool, st: dict) -> str:
     """F124: the run's state in a word or two, the state pill's on every page of the run app."""
     return ('Not up' if not up else 'Stopping' if st.get('stopping') else 'Paused' if st.get('paused') else
             'Caps forced' if st.get('forced') else 'Running')
+
+
+def run_say(state: str, slots: int, working: int, merging: int, held: str, ready: int) -> tuple[str, str]:
+    """F787: the state pill's words and tone from what the run really does: at its usage cap, stalled (slots free,
+    tasks ready, none working), or how many slots work and merge; a paused, stopping or down run keeps its word."""
+    if state not in ('Running', 'Caps forced'):
+        return state, {'Paused': 'warn', 'Stopping': 'bad'}.get(state, '')
+    counts = f'{working}/{slots} working' + (f' · {merging} merging' if merging else '')
+    if held and state == 'Running':
+        return f'At cap · {counts}', 'warn'
+    if not working and not merging and ready and slots:
+        return 'Stalled', 'warn'
+    return counts, 'warn' if state == 'Caps forced' else 'ok'
 
 
 def usage_rows(st: dict) -> list[dict]:
@@ -554,6 +588,10 @@ def snapshot(up: bool | None = None, now: float | None = None, log_n: int | None
     queue = U.pin_releases(U.queue_rows(ls, st, now), releases)
     prs = pr_rows.rows(titles=titles)  # F420
     queue = pr_rows.mark(queue, prs, bool(up))
+    busy = [r for r in sessions if r.get('state') in ('running', 'merging')]
+    run['say'], run['tone'] = run_say(run['state'], slots, sum(r['state'] == 'running' for r in busy),
+                                      sum(r['state'] == 'merging' for r in busy), _usage_held(st) if up else '',
+                                      sum(q.get('state') in ('ready', 'critical') for q in queue))  # F787
     if not up:
         queue = wait_for_run(queue)  # F402c1
     tools = U.tool_rows(bool(up), ls, st, now)  # F168
@@ -580,6 +618,7 @@ def snapshot(up: bool | None = None, now: float | None = None, log_n: int | None
             'no_settings': U.no_settings(st=st if up else None),  # F178
             'agent_problem': agent_problem(st=st if up else None),  # B764b
             'claude_login': login,  # F126a
+            'stalled': U.stalled_why(queue, st if up else None, run['say']),  # B1136
             'unpushed': U.unpushed_line(),  # F98
             'prs': prs, 'pr_limit': pr_rows.limit_line(),  # F420
             'responses': kept_responses(),  # F425a

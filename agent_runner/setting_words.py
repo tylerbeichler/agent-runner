@@ -38,18 +38,19 @@ _OLD_HOME = {'speed': DEVICE, 'landing': EVERYONE, 'models': EVERYONE, 'chats': 
 _GROUP_OF: dict[str, str] = {k: g for g, ks in (
     ('basics', 'run.slots run.approve run.review models.control'),
     ('pace', 'run.usage_limits run.weekly_max run.session_max run.task_tokens run.task_usd run.task_size run.combine_tasks'),
-    ('checks', 'run.mode run.review_min_lines models.review run.full_every_hours'),
+    ('checks', 'run.mode run.review_min_lines models.review run.full_every_hours run.full_gate_every'),
     ('shipping', 'run.approve_wait run.approve_batch run.approve_diff_lines git.push_merge git.no_push git.pr git.pr_reviewer '
                  'git.pr_queue git.pr_max run.releases run.auto_release git.land_edited git.master_branch'),
     ('models', 'models.provider models.sizes models.code models.fix models.fallback models.docs models.feed '
                'models.tiers models.local'),
     ('chats', 'run.remote run.remote_slots run.silent run.control run.control_idle ui.chat_quiet run.grill '
               'run.questionnaires run.voice_learn'),
-    ('inbox', 'run.ci_watch run.issues_watch run.issues_trust run.linear_watch run.todo_watch run.todo_watch_trust run.needs_order run.needs_digest'),
+    ('inbox', 'run.ci_watch run.issues_watch run.issues_trust run.issues_reply run.linear_watch run.todo_watch run.todo_watch_trust run.needs_order run.needs_digest'),
     ('look', 'run.web run.web_port run.web_open run.web_https ui.trusted_networks ui.theme run.auto_upgrade run.install_skill '
              'run.agent run.engine'),
     ('upkeep', 'run.slot_max_gb run.min_free_gb run.main_clean run.proc_max_gb run.min_free_mem_gb run.sparse run.sparse_always '
-               'run.batch_max run.max_unmerged run.fix_merges run.fix_ahead_max run.repair_merges run.command_timeout '
+               'run.batch_max run.max_unmerged run.fix_merges run.fix_ahead_max run.repair_merges run.retries run.command_timeout '
+               'run.idle_timeout run.gate_timeout run.fix_timeout run.stall '
                'run.split_files run.auto_audit models.audit run.audit_tokens run.audit_lenses run.context_warn run.lean '
                'run.slot_memory plan.lessons run.include_task_id_in_commit run.rules_pointer plan.need_files plan.context_kb '
                'models.kinds'),  # the kinds' rows pick it in Models; its whole table is here
@@ -71,6 +72,7 @@ HINTS: dict[str, str] = {
     'run.review_min_lines': 'Small changes go unreviewed',
     'models.review': 'A cheaper one finds less',
     'run.full_every_hours': 'After quick tests, test everything',
+    'run.full_gate_every': 'Other merges test only changes',
     'run.approve_wait': 'Groups related work together',
     'run.approve_batch': 'Ask sooner at this many',
     'run.approve_diff_lines': 'Diff shown on Review',
@@ -105,6 +107,7 @@ HINTS: dict[str, str] = {
     'run.ci_watch': 'Failed checks become bugs',
     'run.issues_watch': 'New issues become tasks',
     'run.issues_trust': 'Check first or do',
+    'run.issues_reply': 'Post or ask first',
     'run.linear_watch': 'Linear issues become tasks',
     'run.todo_watch': 'TODO comments become tasks',
     'run.todo_watch_trust': 'How a comment is taken',
@@ -132,7 +135,12 @@ HINTS: dict[str, str] = {
     'run.fix_merges': 'A session fixes conflicts',
     'run.fix_ahead_max': 'Fixed beside other merges',
     'run.repair_merges': 'One repair try per merge',
+    'run.retries': 'Tries after unsaved work',
     'run.command_timeout': 'Then a command has failed',
+    'run.idle_timeout': 'No output, no work: stopped',
+    'run.gate_timeout': 'Backstop for slow tests',
+    'run.fix_timeout': 'Backstop for fix sessions',
+    'run.stall': 'Quiet session counts as stalled',
     'run.split_files': 'Split files tasks wait on',
     'run.auto_audit': 'Look for what is stale',
     'models.audit': 'A cheaper one finds less',
@@ -170,6 +178,7 @@ WORDS: dict[str, tuple[str, str, str]] = {
     'run.todo_watch': ('work', 'Take TODO comments', 'Each new TODO(agent): comment in the code becomes a task. Off: comments stay in the code.'),
     'run.todo_watch_trust': ('work', 'Trust TODO comments', 'How a TODO comment is taken: trust does it as written, skeptical checks it first, approve waits for your approval first.'),
     'run.linear_watch': ('work', 'Take Linear issues', 'Each new open issue of this Linear team becomes a task, answered when it lands. Off: issues stay in Linear.'),
+    'run.issues_reply': ('landing', 'Answer issues by itself', 'Auto: when a task closes, its issue gets a comment at once. Ask: you see the comment first and approve, change or skip it.'),
     'run.issues_trust': ('landing', 'Trust what an issue says', 'Check first: the agent confirms it in the code. Do as written: it is done as asked and the issue closed.'),
     'models.provider': ('models', 'Provider', "Where your models run. Opus, sonnet and haiku become its matching models. A model set as provider:model keeps its own."),
     'models.control': ('models', 'Chat model', 'The model your chats run on. A stronger one answers better and uses more of your limit.'),
@@ -206,10 +215,16 @@ WORDS: dict[str, tuple[str, str, str]] = {
     'run.batch_max': ('merge', 'Merge together at most', 'Finished tasks tested as one group, at most this many. 1: one at a time. 0: no limit.'),
     'run.max_unmerged': ('merge', 'Slow down past', 'With more finished tasks than this waiting to merge, slots are left free. 0: never.'),
     'run.full_every_hours': ('merge', 'Whole test every', 'Hours after which the whole test runs again, when a shorter one is used. 0: never.'),
+    'run.full_gate_every': ('merge', 'Whole test every N merges', 'One merge in this many runs the whole test; the others only the tests the change picks. 0: the whole test every time.'),
     'run.fix_merges': ('merge', 'Fix merge conflicts', 'A session resolves a conflict. Off: it waits for you.'),
     'run.fix_ahead_max': ('merge', 'Conflicts fixed at once', 'How many are fixed beside other merges. 0: one at a time, while merges wait.'),
+    'run.retries': ('merge', 'Start again after leftover work', 'Times a task whose session left work uncommitted starts again from it. 0: it asks you at once.'),
     'run.repair_merges': ('merge', 'Repair failed merges', 'A merge that fails its test gets one session to repair it. Off: it goes back at once.'),
     'run.command_timeout': ('merge', 'Longest command', 'Seconds a test or command may take before it counts as failed. Too low fails slow tests.'),
+    'run.idle_timeout': ('merge', 'Stop a hung test after', 'Seconds a merge test or fix session may go with no output and no work before it is stopped. 0: never.'),
+    'run.gate_timeout': ('merge', 'Longest merge test', 'Seconds a merge test may run in all, even while busy. Too low fails slow tests.'),
+    'run.fix_timeout': ('merge', 'Longest fix session', 'Seconds a session fixing a merge may run in all, even while busy. Then it gives up.'),
+    'run.stall': ('merge', 'Stalled session after', 'Seconds a task session may sit quiet with no work before it counts as stalled. Then it is ended and its task blocked.'),
     'git.no_push': ('merge', 'Never push', 'Nothing is pushed, and sessions are refused git push everywhere. Applies from the next run.'),
     'git.pr': ('merge', 'Pull requests', 'Each finished task is a pull request you merge on GitHub; the run merges nothing. Applies from the next run.'),
     'git.pr_reviewer': ('merge', 'Reviewer', 'The GitHub login asked to review each pull request. Empty: nobody.'),
@@ -236,7 +251,7 @@ WORDS: dict[str, tuple[str, str, str]] = {
     'plan.context_kb': ('work', 'Warn about long rules', 'Kilobytes of rules every session loads before the run warns you. 0: never.'),
     'plan.lessons': ('work', 'Lessons', "What agents learned about some files, shown to the next task on them. Off: none kept or shown."),
     'models.kinds': ('roles', 'Model for each kind', 'The model a task runs on, by the letter of its id. It wins over Other tasks.'),
-    'models.sizes': ('roles', 'Model for each size', 'The model for a task marked simple or complex, like { simple = "sonnet" }. It wins over its kind. Empty: sizes are ignored.'),
+    'models.sizes': ('roles', 'Model for each size', 'The model for a task marked simple or complex. It wins over its kind. Not set: that size is ignored.'),
     'models.code': ('roles', 'Other tasks', 'The model for a task whose kind has none. Every kind has one, so this rarely changes anything.'),
     'models.fix': ('roles', 'Conflict fixes', 'The model that resolves conflicts and repairs merges. A cheaper one fails more often.'),
     'models.docs': ('roles', 'Docs helper', 'The model that writes docs and changelog lines for a task. Off: the task writes them itself.'),
@@ -264,6 +279,7 @@ WORDS: dict[str, tuple[str, str, str]] = {
     'run.home': ('files', "Runner's folder", "Where this project's worktrees and plan copy are kept. Moving it starts new worktrees there."),
     'run.notes': ('files', 'Log folder', "Where the run's logs are kept. Git ignores it."),
     'run.project': ('files', 'Project name', 'One of several runners on this repo: its own folders, working branch and landing worktree. Empty: the only runner.'),
+    'run.linked_repos': ('files', 'Linked repos', 'Other repos whose branches named lane/NAME go with this one: when one lands here, you are asked to land the same branch there.'),
     'run.links': ('files', 'Linked files', 'Ignored files every worktree shares, such as big data. A worktree without its link misses those files.'),
     'run.copies': ('files', 'Copied files', 'Ignored files each new worktree gets its own copy of. A change in one worktree stays there.'),
     'run.slot_env': ('files', 'Slot variables', 'Extra environment variables each slot gets. Empty: only the slot number.'),
@@ -296,14 +312,14 @@ WORDS: dict[str, tuple[str, str, str]] = {
 _HOMES: dict[str, str] = {'git.land_edited': DEVICE, 'run.questionnaires': EVERYONE, 'run.grill': EVERYONE, 'run.web_open': DEVICE}
 # shown only while its parent is on
 _PARENTS: dict[str, str] = {
-    'run.approve_wait': 'run.approve', 'run.approve_batch': 'run.approve', 'run.approve_diff_lines': 'run.approve', 'run.issues_trust': 'run.issues_watch',
+    'run.approve_wait': 'run.approve', 'run.approve_batch': 'run.approve', 'run.approve_diff_lines': 'run.approve', 'run.issues_trust': 'run.issues_watch', 'run.issues_reply': 'run.issues_watch',
     'git.pr_max': 'git.pr', 'git.pr_reviewer': 'git.pr', 'git.pr_queue': 'git.pr',
     'run.review_min_lines': 'run.review', 'run.web_port': 'run.web', 'run.web_https': 'run.web', 'run.web_open': 'run.web',
     'run.fix_ahead_max': 'run.fix_merges', 'models.review': 'run.review', 'run.auto_release': 'run.releases',
 }
 # a choice in words: value -> what its control says
 _CHOICES: dict[str, dict[str, str]] = {
-    'run.mode': {'rapid': 'Rapid', 'careful': 'Careful', 'production': 'Production'},
+    'run.mode': {'rapid': 'Rapid', 'normal': 'Normal', 'careful': 'Careful', 'production': 'Production'},
     'git.land_edited': {'wait': 'Wait', 'wip': 'Set aside'},
     'run.issues_trust': {'skeptical': 'Check first', 'trust': 'Do as written', 'contributors': 'Trust contributors', 'members': 'Trust members'},
     'run.remote': {'auto': 'Auto', 'true': 'On', 'false': 'Off'},
@@ -314,6 +330,7 @@ _CHOICES: dict[str, dict[str, str]] = {
     'run.engine': {'terminal': 'Terminal', 'stream': 'Stream'},
     'run.ci_watch': {'auto': 'On', 'false': 'Off'},
     'run.issues_watch': {'true': 'On', 'false': 'Off'},
+    'run.issues_reply': {'auto': 'Post at once', 'ask': 'Ask me first'},
     'run.control_idle': {'1h': '1 hour', '3h': '3 hours', '6h': '6 hours', '8h': '8 hours', '12h': '12 hours', 'false': 'Never'},
     'ui.chat_quiet': {'1h': '1 hour', '3h': '3 hours', '6h': '6 hours', '12h': '12 hours', '1d': '1 day', 'false': 'Off'},
     'models.provider': {'claude': 'Claude Code', 'copilot': 'GitHub Copilot', 'codex': 'Codex', 'gemini': 'Gemini', 'ollama': 'Ollama'},
@@ -329,7 +346,7 @@ _PARTS: dict[str, dict] = {
 _UNITS: dict[str, str] = {
     'run.weekly_max': '%', 'run.session_max': '%', 'run.approve_wait': 'min', 'run.slot_max_gb': 'GB',
     'run.min_free_gb': 'GB', 'run.proc_max_gb': 'GB', 'run.min_free_mem_gb': 'GB', 'run.full_every_hours': 'h',
-    'run.command_timeout': 's', 'run.task_usd': '$', 'run.context_warn': 'k tokens', 'plan.context_kb': 'KB',
+    'run.command_timeout': 's', 'run.idle_timeout': 's', 'run.gate_timeout': 's', 'run.fix_timeout': 's', 'run.stall': 's', 'run.task_usd': '$', 'run.context_warn': 'k tokens', 'plan.context_kb': 'KB',
 }
 
 # F448a: a sentence on what a risky change of a 'file' group setting does

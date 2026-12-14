@@ -22,7 +22,7 @@ function controlReq(c,o){
   if(c.needs==='id'||(c.needs==='pick'&&o.tid))args.tid=o.tid||'';
   if(c.confirm&&o.sure===true)args.confirm=true;
   if(c.seen&&o.sure===true)args.text=c.seen;  // F186: the open releases the Yes was about
-  if(c.answer){args.text=o.text||'';const note=String(o.note||'').trim();if(note)args.note=note}  // F180: the label pressed, the popup's reply box
+  if(c.answer){args.text=o.text||'';const note=String(o.note||'').trim();if(note)args.note=note;if(Array.isArray(o.keys)&&o.keys.length)args.keys=o.keys}  // F180; B1107: a pitch's shown change keys: the label pressed, the popup's reply box
   return {name:'run_control',args};
 }
 /* a control's button pressed: {ask:true} for one with a confirm question not yet answered in the page (its Yes
@@ -60,9 +60,9 @@ function conceptButtons(c){
 const NO_CONCEPT='No concept waits for a pick.';
 /* F93: Talk. The sidebar's views, Talk first; its control session: the one this browser remembers while it is
    live, else a live chat titled Talk, else '' (the next send opens one) */
-const NAV=[['home','Home'],['needs','Needs you'],['status','Running now'],['plan','Work'],['history','Done'],['goals','Goals'],['concepts','Concepts'],['talk','Talk'],['tools','Devices'],['settings','Settings']];
+const NAV=[['home','Home'],['needs','Needs you'],['status','Running now'],['plan','Work'],['history','Done'],['goals','Goals'],['concepts','Concepts'],['talk','Talk'],['tools','Tools'],['settings','Settings']];
 /* F669 (concept K41, option B): the sidebar's rows by where they stand: the top rows answer "does anything need me,
-   what runs, what is next, what got done"; Talk stands in Chats; Devices and Settings at the foot by the machine.
+   what runs, what is next, what got done"; Talk stands in Chats; Tools (F710: was Devices) and Settings at the foot by the machine.
    Concepts has no row of its own: its concepts are in Needs you (the row stays for Lazyrunner's [6] key only) */
 /* F686 (concept K44, option B): Work stands for Running now, Up next and Done in the sidebar; those views stay for links */
 /* F689: Home (the overview: talk, the run, what needs you at a glance) is back as the first row, above Needs you */
@@ -100,6 +100,7 @@ function placeOf(text,hash,projects,starting){
 /* F124: the state pill: the run's state (ui_model.run_state) and its colour */
 function runPill(snap){
   const t=(snap&&snap.run&&snap.run.state)||(snap&&snap.up===false?'Not up':snap&&snap.run&&snap.run.stopping?'Stopping':snap&&snap.run&&snap.run.paused?'Paused':snap&&snap.up?'Running':'');
+  const r=(snap&&snap.run)||{};if(r.say)return{text:PLAIN_SAY[r.say]||r.say,cls:r.tone||''};  // F787: the real state
   return{text:PLAIN_SAY[t]||t,cls:{Running:'ok',Paused:'warn','Caps forced':'warn',Stopping:'bad','Not up':''}[t]||''};
 }
 /* F669 (concept K41's word list): a run word shown in plainer words; the glossary keeps the exact term */
@@ -172,4 +173,19 @@ const iconWords=(label,title,text,drawn)=>(drawn||text.trim())&&!/[\p{L}\p{N}]/u
 function hintSpot(r,w,h,vw,vh){
   const gap=8, top=r.top-h-gap;
   return{left:Math.round(Math.max(gap,Math.min(vw-w-gap,(r.left+r.right-w)/2))),top:Math.round(top>=gap?top:Math.min(vh-h-gap,r.bottom+gap))};
+}
+/* F766: Status's merging rows in groups: a batch (rows with the same `batch` lead, two or more) as one group, rows that
+   wait on a task of that batch (`after`) right after it as its waiters; any other row alone. [{rows, waiters}] in order */
+function mergeGroups(rows){
+  const by={}, out=[], placed=new Set();
+  rows.forEach(r=>{if(r.batch)(by[r.batch]=by[r.batch]||[]).push(r)});
+  rows.forEach(r=>{
+    if(placed.has(r.id))return;
+    const b=r.batch&&by[r.batch].length>1?by[r.batch]:null;
+    if(!b){if(!(r.after||[]).some(t=>rows.some(x=>x.id===t&&x.batch&&by[x.batch].length>1))){out.push({rows:[r],waiters:[]});placed.add(r.id)}return}
+    const ids=b.map(x=>x.id), waiters=rows.filter(x=>!x.batch&&(x.after||[]).some(t=>ids.includes(t)));
+    b.concat(waiters).forEach(x=>placed.add(x.id));out.push({rows:b,waiters});
+  });
+  rows.forEach(r=>{if(!placed.has(r.id))out.push({rows:[r],waiters:[]})});
+  return out;
 }

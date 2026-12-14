@@ -54,6 +54,7 @@ def control_brief(harness: bool = False) -> str:
     from agent_runner import voice  # F21: the person's wording, read fresh by every session's brief
     core = grill_fit(glossary.brief_fit(CONTROL.format(repo=ROOT.name, cmd=cmd, log=logf,
                                                        needs=cf['heading'], answer=answer), cmd, C), cmd, C)
+    core = option_tasks_place(core, notes)
     if harness:  # F406f: the system text of one on the harness loop, any length
         return voice.brief_fit(harness_fit(core, cmd), cmd, C)
     out = voice.brief_fit(core, cmd, C)
@@ -62,6 +63,12 @@ def control_brief(harness: bool = False) -> str:
         out = voice.brief_fit(core, cmd, C)
     # B98: a long voice file would push the brief past what Claude Code shows: point at its lines instead
     return out if len(out) < BRIEF_MAX else voice.brief_fit(core, cmd, C, inline=False)
+
+
+def option_tasks_place(core: str, notes: Path, place: str = '`.runner/option-tasks/` of the main checkout') -> str:
+    """B1093: the brief's option-tasks folder as this run keeps it (`[run] notes`), and other projects' too."""
+    where = f'`{notes.as_posix()}/option-tasks/`'
+    return core.replace(place, where + ' here, even for another project')
 
 
 def bare_commands(core: str, cmd: str) -> str:
@@ -903,6 +910,9 @@ def control_verdict(st: dict, cf: dict, now: float, n: int = 0, one_ask: bool = 
     an open question (`open_question`, a trailing '?') is kept until the person replies."""
     if control_renamed(st, n):
         return 'keep', 'renamed by the person'
+    from agent_runner import control_focus
+    if n and control_focus.on_page(n, cf.get('idle') or 0, now):  # B1045: never close a chat on the person's screen
+        return 'keep', 'open on the run page'
     if st['last'] != 'claude':
         return 'keep', {'person': 'the person spoke last', 'tool': 'a turn is under way'}.get(st['last'], 'no turn yet')
     if st['running']:
@@ -1014,6 +1024,7 @@ def close_controls(branch: str = '', force: bool = False, now: float | None = No
     if not (cf['idle']) or (not force and time.time() - CONTROL_CLOSE_AT[0] < CONTROL_CLOSE_EVERY):
         return []
     CONTROL_CLOSE_AT[0] = time.time()
+    option_tasks.settle_now()  # B1059
     now = time.time() if now is None else now
     out = []
     for n in control_live_numbers():

@@ -29,7 +29,7 @@ function feedBack(n){
   const k=KEPT.get(n);FD.old=k?k.node:null;FD.was=!!k;FD.since=Date.now();
   if(k){Object.assign(FD,{foot:k.foot,whole:k.whole,short:k.short,last:k.last});if(!FD.info)FD.info=k.info}
 }
-function feedHang(){FD.turn++;for(const t of [FD.timer,FD.upT])clearTimeout(t);FD.timer=0;FD.want=FD.up=FD.drawn=false;FD.dialing=0;liveStop();const l=feedLine();if(l)l.hang()}
+function feedHang(){FD.turn++;FD.lead=0;for(const t of [FD.timer,FD.upT])clearTimeout(t);FD.timer=0;FD.want=FD.up=FD.drawn=false;FD.dialing=0;liveStop();const l=feedLine();if(l)l.hang()}
 function feedLeave(){feedKeep();feedHang();FD.old=null;feedGone()}
 /* connected to the open chat, after its place and size are known */
 function feedDial(){
@@ -52,6 +52,7 @@ async function feedLoad(){
   let i;try{i=await (await fetch(tq('terminal/'+encodeURIComponent(n)))).json()}catch(e){i=null}
   if(turn!==FD.turn)return;
   if(i)FD.info=i;
+  if(typeof outbox==='function'&&chatAutoResume(n,i,FD.tried)){(FD.tried=FD.tried||[]).push(n);outbox('resume_chat',{chat:n},{res:n,say:`Resume ${threadTitle(n)}`})}  // B1045
   if(i&&i.ok)feedDial();
   else{if(i){feedKeep();feedHang();feedBack(n)}if(!FD.up)FD.timer=setTimeout(feedLoad,FEED_AGAIN)}  // it may come up, or be installed
   render();
@@ -70,7 +71,20 @@ addEventListener('message',e=>{
   }
   feedSkin();
 });
-function feedDrawn(){if(FD.drawn||!FD.up||liveHeld())return;clearTimeout(FD.upT);FD.drawn=FD.was=true;FD.downs=0;FD.fresh=true;feedSee();FD.fresh=false;FD.old=null;feedSkin();feedPlace()}
+function feedDrawn(){if(FD.drawn||!FD.up||liveHeld())return;clearTimeout(FD.upT);const was=standLast();FD.lead=0;FD.drawn=FD.was=true;FD.downs=0;FD.fresh=true;feedSee();FD.fresh=false;FD.old=null;feedSkin();feedPlace();feedLeadFrom(was)}
+/* B1077a: the stand-in's last line as it stands now (its words, its top on the page), for the first draw to stand on */
+function standLast(){const s=$('feedstand'), r=s&&!s.hidden?[...s.querySelectorAll('.standrows>div')].findLast(d=>d.textContent.trim()):null;
+  return r?{text:r.textContent.trimEnd(),top:r.getBoundingClientRect().top}:null}
+/* B1077a: the screen holds more than the transcript (a tool's lines, the working line): the drawn frame goes down by
+   FD.lead px so the row with the stand-in's last line stands where it stood; the newer rows wait under the dock, and a
+   scroll down (feedScroll) or a sent message (feedRest) takes the lead away */
+function feedLeadFrom(was){
+  const f=feedScreen();if(!was||!f||FD.whole)return;
+  const lines=feedLines(f.t), end=FD.foot?FD.foot.top:lines.length, y=lines.slice(0,end).lastIndexOf(was.text);
+  if(y<0)return;
+  const d=Math.round(was.top-($('feedframe').getBoundingClientRect().top+f.el.getBoundingClientRect().top+y*f.cell));
+  if(d>0){FD.lead=d;feedPlace()}
+}
 /* what stands over the terminal until it is drawn: the kept screen, else the chat's latest messages; and the line */
 function feedSkin(){
   const l=feedLine(), st=FD.n?feedNow(FD.n):'', wait=FD.shown&&(!FD.drawn||feedMute())&&st!=='ended';FD.muted=feedMute();
@@ -119,7 +133,7 @@ if(window.ResizeObserver&&document.querySelector('.main'))new ResizeObserver(fee
 /* each draw: the frame for the chat that is open, or its state in the body */
 function feedDraw(n){
   const moved=(n||'')!==FD.n;
-  if(moved){feedLeave();FD.n=n||'';FD.info=null;FD.downs=0;if(n)feedBack(n)}
+  if(moved){feedLeave();FD.n=n||'';FD.info=null;FD.downs=0;FD.tried=[];if(n)feedBack(n);if(typeof chatFocusPing==='function')chatFocusPing()}
   const st=n?feedNow(n):'', show=st==='session'||st==='loading'&&!!sessionOf(n)||st==='ended'&&!!FD.old;
   if(FD.info&&!FD.info.ok&&FD.info.mode==='install')FD.old=null;
   $('feed').hidden=!show;$('body').hidden=show;
@@ -132,7 +146,7 @@ function feedDraw(n){
 /* B1021: an opened chat's dock is whole before its words show: /live (its task card, its model chip) is asked at once, and
    the stand-in's words and the terminal's first draw wait for it, LIVE_HOLD at most, so nothing comes late under them */
 const LIVE_HOLD=1200;
-function liveFirst(n){if(typeof liveLoad==='function'){FD.liveBy=Date.now()+LIVE_HOLD;liveLoad(true)}  // a test's slice may leave it out
+function liveFirst(n){FD.opens=(FD.opens||0)+1;if(typeof liveLoad==='function'){FD.liveBy=Date.now()+LIVE_HOLD;liveLoad(true)}  // a test's slice may leave it out
   setTimeout(()=>{if(FD.n===n){feedSkin();feedDrawn()}},LIVE_HOLD+20)}
 const liveHeld=()=>!FD.live&&Date.now()<(FD.liveBy||0);
 document.addEventListener('visibilitychange',()=>{
@@ -179,7 +193,7 @@ function feedHTML(n,bare){
   let title='', words=i.out||'', btns=open;
   if(st==='install')title='The session cannot be shown here';
   else if(st==='ended'){
-    title='This chat has ended';
+    title=i.resume&&S.ob.some(x=>x.res===n&&x.state==='sending')?'Resuming the chat…':'This chat has ended';  // B1045: opened, it resumes by itself
     words=i.resume?'Resume brings it back with everything said in it.':i.why||'';
     if(i.resume)btns=`<button class="btn pri${S.ob.some(x=>x.res===n&&x.state==='sending')?' busy':''}" data-resume="${esc(n)}">Resume</button>`+open;
   }else if(st==='idle'){
@@ -369,7 +383,7 @@ function feedStillLook(left,cell){
   },STILL_MS);
 }
 /* a sent message: the session is at its end, the frame with it */
-function feedRest(){pastDown(true);if(FD.off&&!FD.jump){FD.off=0;feedPlace()}}
+function feedRest(){pastDown(true);if(FD.lead){FD.lead=0;feedPlace()}if(FD.off&&!FD.jump){FD.off=0;feedPlace()}}
 function feedWhole(on){FD.whole=on;if(on){FD.slim=false;FD.off=0}feedClass();feedPlace();render()}
 /* B214: the view's height with the keyboard closed: the session's size comes from it, so a keyboard never resizes it.
    A width that changed (rotation) counts again, with the keyboard open too; the bottom inset is off .app then */
@@ -440,6 +454,7 @@ function feedPlace(){
   const size=[full,cell].join(), above=main.clientHeight-dock+dockRest(dock), hold=(FD.jump||FD.off>0)&&FD.held===size?FD.t+above-FD.above:null;  // scrolled up: where it was over the box; a chip or a file that comes moves nothing
   const o={main:main.clientHeight,bar:FD.bar,dock,row,high,pad,cell,foot:FD.foot,short:FD.short,whole:FD.whole,last:FD.last,off:FD.off,top:FD.top,hold};
   let at=feedSpot(o);if(!FD.jump&&hold!=null&&!at.off)at=feedSpot({...o,off:0,hold:null});
+  if(FD.lead&&!FD.whole)at.t+=FD.lead;  // B1077a: where the stand-in's last line stood
   if(!FD.whole&&FD.foot===undefined)at.t=Math.min(FD.bar,main.clientHeight-dock-high+FOOT_ROWS*cell);  // not read yet
   main.classList.toggle('pulled',at.off>0);
   FD.far=at.far;FD.off=at.off;FD.t=at.t;FD.above=above;FD.held=FD.whole||!FD.foot?'':size;
@@ -455,6 +470,7 @@ function feedSlim(on){if(on&&!slimMay())return;FD.run=0;if(FD.slim!==on){slimSiz
 /* a drag or a wheel of px (down is more): the bars go or come, and what is left of it for the session to scroll */
 function feedScroll(px){
   if(!px||!FD.shown)return px;
+  if(FD.lead>0&&px>0){const l=Math.min(px,FD.lead);FD.lead-=l;feedPlace();if(px===l)return 0;px-=l}  // B1077a: the newer rows come up first
   const b=feedBars(px,FD);FD.run=b.run;
   if(b.slim!==FD.slim)feedSlim(b.slim);
   const take=feedShare(px,FD), f=feedScreen();
@@ -517,7 +533,7 @@ function sessRow(n){
   if(!model&&FD.foot===null&&FD.whole)return ask+(tchip?`<div class="schips" role="group" aria-label="The session">${tchip}</div>`:'')+(TOUCH()&&!keysShown()&&!keysCard()?keyButtons():'');
   const w=sessWorks(n), icon={work:'<span class="livedot"></span>',update:'<span class="bdot"></span>'};
   setTimeout(slimDraw,0);
-  return ask+`<div class="schips" role="group" aria-label="The session">${sessionChips({foot:FD.foot,live:FD.live,working:w,model}).map(c=>`<button type="button" class="chip${c.key==='update'?' up':''}" data-sheet="${c.key==='mode'?'sessmode':'sess'+c.key}">${icon[c.key]||''}${c.key==='work'?'<span data-workfor>Working</span>':esc(c.label)}</button>`).join('')}${tchip}</div>`;
+  return ask+`<div class="schips" role="group" aria-label="The session">${tchip}${sessionChips({foot:FD.foot,live:FD.live,working:w,model}).map(c=>`<button type="button" class="chip${c.key==='update'?' up':''}" data-sheet="${c.key==='mode'?'sessmode':'sess'+c.key}">${icon[c.key]||''}${c.key==='work'?'<span data-workfor>Working</span>':esc(c.label)}</button>`).join('')}</div>`;
 }
 const sessTasks=kind=>((FD.live||{}).tasks||[]).filter(t=>t.kind===kind);
 /* F450: the task card of chat n (096-chattask.logic.js): the tasks it is about or queued, from /live; minimized per chat in
@@ -529,18 +545,12 @@ function chatTaskCard(n){
   const rows=chatTaskRows(l.about,(S.snap.queue||[]).concat(S.snap.shelved||[]));if(!rows.length)return '';
   if(chatTaskGone(chatTaskGoneOf()[n],rows))return '';  // F585: closed with ✕, until its tasks change
   // F584a: first shown now: a render after TASK_CARD_AUTO minimizes it, unless the person opened it
-  if(!TSEEN.has(n)){const old=chatTaskShown(n);TSEEN.set(n,old?Date.now()-TASK_CARD_AUTO:Date.now());if(!old)setTimeout(()=>chatTaskAutoMin(n),TASK_CARD_AUTO+50)}  // B1021: once minimized by itself, it comes back so
+  // B1077: it never folds while the chat is open (the session above would move): TASK_CARD_AUTO after it first showed it
+  // counts as folded, and the next open draws it so from the first paint (B1021)
+  if(TSAW.get(n)!==(FD.opens||0)){const old=chatTaskShown(n);TSAW.set(n,FD.opens||0);TSEEN.set(n,old?Date.now()-TASK_CARD_AUTO:Infinity);if(!old)setTimeout(()=>chatTaskWasSet(n,{shown:true}),TASK_CARD_AUTO)}
   return chatTaskHTML(n,rows,chatTaskMinNow(chatTaskMin().includes(n),TOPEN.has(n),TSEEN.get(n),Date.now()),S.snap.kinds,S.snap.sessions,S.taskOpen.chat);
 }
-const TSEEN=new Map(), TOPEN=new Set();
-/* B1024: the card minimizes by itself: the dock gets lower, and the words stay where they are (FD.give: what it gave back,
-   kept under the stand-in; the frame is pulled up that much, as by a scroll, which a scroll down takes back) */
-function chatTaskAutoMin(n){
-  chatTaskWasSet(n,{shown:true});if(FD.n!==n)return;
-  const w=document.querySelector('.dockwrap'), was=w?w.offsetHeight:0;dockDraw();
-  const d=w?was-w.offsetHeight:0;if(d<=0||!FD.shown)return;
-  FD.give=(FD.give||0)+d;if(FD.frame&&FD.drawn&&!FD.whole&&FD.foot)FD.off=(FD.off||0)+d;feedPlace();
-}
+const TSEEN=new Map(), TOPEN=new Set(), TSAW=new Map();  // TSAW: the open (FD.opens) each card was last drawn in
 /* F585: the closed task cards, per chat the tasks they showed (chatTaskSig), in the browser */
 const TGONE_KEY='ar-tgone'+(HKEY?':'+HKEY:'');
 const chatTaskGoneOf=()=>{try{const o=JSON.parse(store.get(TGONE_KEY)||'{}');return o&&typeof o==='object'&&!Array.isArray(o)?o:{}}catch(e){return{}}};
@@ -641,7 +651,8 @@ function homePlan(snap){
 /* B120: without ttyd, one line says a chat needs it to show its session, with this machine's install command */
 const ttydLine=()=>S.snap.terminal_mode==='install'?`<div class="small ttyd" data-ttyd>A chat shows the real session with ttyd, which this machine lacks: ${S.snap.ttyd_install?`install it with <code>${esc(S.snap.ttyd_install)}</code>`:'install your platform\'s ttyd package'}.</div>`:'';
 const needsSec=(more='')=>{const cs=chatNeedsShown();  // B832: a chat's question first; F669: more, concept cards after the items
-  return `<div class="sec">Needs you<span class="ln"></span></div>${typeof digestCard==='function'?digestCard():''}${obCards(x=>x.need)}${cs.map(chatNeedCard).join('')}${S.snap.needs.length?S.snap.needs.map(needCard).join(''):cs.length||more?'':emptyCard('Nothing needs you.')}${more}`};
+  const total=S.snap.needs.length+cs.length;  // B1049: the count of the items listed here
+  return `<div class="sec"><span>Needs you</span>${total?` · <span data-k="n:needs" data-v="${total}">${total}</span>`:''}<span class="ln"></span></div>${typeof digestCard==='function'?digestCard():''}${obCards(x=>x.need)}${cs.map(chatNeedCard).join('')}${S.snap.needs.length?S.snap.needs.map(needCard).join(''):cs.length||more?'':emptyCard('Nothing needs you.')}${more}`};
 /* F193: with releases off, only a New release sent before that, until it is settled */
 /* F186: New release: says which release is open already, and then asks before it queues another */
 function newReleaseCard(){
@@ -704,3 +715,9 @@ const marqSoon=()=>{if(!MARQ_SOON)MARQ_SOON=setTimeout(()=>{MARQ_SOON=0;marqSwee
 new MutationObserver(marqSoon).observe(document.documentElement,{childList:true,subtree:true,characterData:true});
 addEventListener('resize',marqSoon);
 document.addEventListener('pointerdown',e=>{const m=e.target.closest&&e.target.closest('.marq');if(m){m.classList.remove('marq');m.scrollLeft=0;m.classList.add('marqstop')}},true);
+/* B1045: the run is told which chat this page shows, and whether it is in front, every FOCUS_PING_MS: an idle close keeps it */
+function chatViewer(){try{return sessionStorage.arViewer||(sessionStorage.arViewer=Math.random().toString(36).slice(2,12))}catch(e){return chatViewer.v||(chatViewer.v=Math.random().toString(36).slice(2,12))}}
+function chatFocusPing(){if(typeof tq!=='function')return;
+  fetch(tq('act'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'chat_focus',args:{viewer:chatViewer(),chat:chatFocusOf(FD.n),visible:!document.hidden}})}).catch(()=>{})}
+setInterval(chatFocusPing,30000);  // control_focus.FOCUS_PING
+document.addEventListener('visibilitychange',chatFocusPing);

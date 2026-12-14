@@ -129,7 +129,7 @@ def test_page(tmp: Path) -> None:
         page = get(f'http://127.0.0.1:{srv.server_address[1]}/?t={token}')[1].decode()
     finally:
         srv.stop()
-    for part in ('New chat', "['home','Home'],['needs','Needs you'],['status','Running now'],['plan','Work'],['history','Done'],['goals','Goals']", "const NAV_KEYS=['home','needs','plan','goals','talk','tools','settings','concepts']", "const NAV_TOP=['home','needs','plan','goals','concepts']", "const TABS=[['needs','Needs you']", "home:homeHTML,needs:()=>needsHTML()", "home:'Home',needs:'Needs you'", "['tools','Devices'],['settings','Settings']",
+    for part in ('New chat', "['home','Home'],['needs','Needs you'],['status','Running now'],['plan','Work'],['history','Done'],['goals','Goals']", "const NAV_KEYS=['home','needs','plan','goals','talk','tools','settings','concepts']", "const NAV_TOP=['home','needs','plan','goals','concepts']", "const TABS=[['needs','Needs you']", "home:homeHTML,needs:()=>needsHTML()", "home:'Home',needs:'Needs you'", "['tools','Tools'],['settings','Settings']",
                  'Style rules: docs/STYLE.md',
                  '<div class="shead row"><span>Chats</span>', '<div class="shead">Agents working</div>', 'class="livedot"',
                  'S.snap.machine', 'usage ${esc(use)}',  # the sidebar
@@ -748,7 +748,7 @@ def test_small_fixes_f426f(tmp: Path) -> None:
     page = W.PAGE.read_text(encoding='utf-8')
     check('toolAgo' not in page, 'one age helper')
     check('noneed' not in page and '<b>Nothing needs you' not in page, 'no card of its own for Nothing needs you')
-    eq(page.count("emptyCard('Nothing needs you.')"), 4, 'the plain empty line: Home, all projects, a project with no run up and Work (F696)')
+    eq(page.count("emptyCard('Nothing needs you.')"), 3, 'the plain empty line: Home, all projects, a project with no run up (F714: not on Work)')
     check("emptyCard('No devices.')" in page, 'No devices has its full stop')
     if not shutil.which('node'):
         return

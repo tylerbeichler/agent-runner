@@ -33,7 +33,11 @@ from agent_runner import plan_merge
 from agent_runner import plan as P  # noqa: E402
 from agent_runner import gitops  # noqa: E402
 from agent_runner import runner as R  # noqa: E402
+from agent_runner import merge_run  # noqa: E402
 
+# F767d1: these cases test the old merge path (merge_tries, batches) unless a case sets [run] merge_queue = true;
+# the queue's own path is tests/test_merge_queue_run.py.
+merge_run.on = lambda: R.C.run.get('merge_queue', False) is True
 TODO = """# TODO
 
 ### Next (in this order)
@@ -94,7 +98,8 @@ def make_repo(tmp: Path) -> Path:
     # the gate: fails while a file named BROKEN exists
     (repo / 'check.py').write_text('import os, sys\nsys.exit(1 if os.path.exists("BROKEN") else 0)\n')
     (repo / 'runner.toml').write_text(
-        '[run]\ntest = "python3 check.py"\nshared_files = ["CHANGELOG.md"]\n'
+        '[run]\nmode = "careful"\n'  # B1115: done runs the gate here; normal (F754's default) gives it none
+        'test = "python3 check.py"\nshared_files = ["CHANGELOG.md"]\n'
     'min_free_gb = 0\n'
         'remote = false\n'  # 'auto' would follow this machine's login; test_remote_auto covers it
         'joinable = ["plan/TODO.md", "plan/DONE.md", "CHANGELOG.md"]\n', encoding='utf-8')
@@ -851,7 +856,11 @@ def test_unmerged(repo: Path):
     from agent_runner import loop
     run = loop.Run(mock.Mock(), 1, False, 'main', '', 30, 20, 5)
     run.restart_due = True
-    run.merge_in('T2', 4, 'sid')
+    R.C.run['merge_queue'] = False  # F767d: the hold is the old path's
+    try:
+        run.merge_in('T2', 4, 'sid')
+    finally:
+        R.C.run.pop('merge_queue')
     eq((run.merging, [m[0] for m in run.held_merges]), ([], ['T2']), 'B227: a due restart holds its merge')
     eq(R.unmerged('main', []), ['T2'], 'and the restarted run finds its branch')
     git(repo, 'branch', '-D', 'task/T2')
@@ -2606,6 +2615,7 @@ def test_conflicts(repo: Path, tmp: Path):
 def test_fix_ahead(repo: Path, tmp: Path):
     print('run: a conflict is fixed outside the merge lock, again if the branch moves under it')
     R.init(repo)
+    R.C.run['merge_queue'] = False  # F767d: fix ahead of the lock is the old path's
     agent = tmp / 'fake-agent'
     agent.write_text(FAKE_AGENT, encoding='utf-8')
     agent.chmod(0o755)
@@ -2676,6 +2686,7 @@ def test_fix_ahead(repo: Path, tmp: Path):
         R.fix_session = original_session
         R.fix_cmd = original_fix_cmd
         R.C.run['agent'] = 'claude'
+        R.C.run.pop('merge_queue', None)
 
 
 def test_repair(repo: Path, tmp: Path):
@@ -3729,6 +3740,15 @@ def test_git_fence(repo: Path, tmp: Path):
     eq(f('Write', file_path=str(notes / 'asks' / 'T1.json')), None, 'the notes folder takes asks and sheets')
     eq(f('Write', file_path=str(tmp / 'scratch' / 'x.html')), None, 'a scratch file outside the project runs')
     eq(f('Read', file_path=str(root / 'a.py')), None, 'reading is never fenced')
+    # B1112: a slot writes its own task journal, in the plan's journal folder in the main checkout
+    jdir = root / 'plan' / 'journal'
+    fj = lambda p, task='T1': tools.fence('Write', {'file_path': str(p)}, own, own, root, slots, notes, True,
+                                          journal=jdir, task=task)
+    eq(fj(jdir / '2026-12-11-T1-lab-server' / 'journal.md'), None, "the slot's own task journal is allowed")
+    eq(fj(jdir / 'T1' / 'notes.md'), None, "and its own journal in the 'id' layout")
+    check(fj(jdir / '2026-12-11-T12-other' / 'journal.md'), "another task's journal folder is denied")
+    check(fj(jdir / '2026-12-11-T1-x' / 'journal.md', task=''), 'and any journal with no task known')
+    check(fj(root / 'plan' / 'TODO.md'), 'a plan file like TODO.md is still denied')
 
     flags = R.Claude().flags('sid-f', 'opus', 30, False, False)
     hooks = json.loads(flags[flags.index('--settings') + 1])['hooks']['PreToolUse']
@@ -3748,6 +3768,10 @@ def test_git_fence(repo: Path, tmp: Path):
     out = subprocess.run(argv, input=ev('Bash', command='git commit -qm "T1: x"'), capture_output=True, text=True,
                          env=env)
     eq((out.returncode, out.stdout.strip()), (0, ''), 'and lets a normal commit run')
+    jfile = R.C.journal / '2026-12-11-T1-own' / 'journal.md'
+    out = subprocess.run(argv, input=ev('Write', file_path=str(jfile)), capture_output=True, text=True,
+                         env={**env, 'AGENT_RUNNER_TASK': 'T1'})
+    eq((out.returncode, out.stdout.strip()), (0, ''), "B1112: the hook lets the slot write its own task's journal")
     check(not any(e.startswith('GIT_CONFIG') for e in R.slot_env(1)),
           'slots get no no-push git config: the fence does that now')
 
@@ -4332,6 +4356,8 @@ def test_research_findings_only(repo: Path):
     before = (repo / rel).read_text(encoding='utf-8')
     saved_kinds = R.C.raw['plan'].get('kinds')
     R.C.run['repair_merges'] = False
+    from agent_runner import research_queue as RQ
+    saved_asks, RQ.asks = RQ.asks, lambda: True  # F744: the card, as with [run] approve on
     try:
         check(plan_concepts.research('R4', P.KINDS) and not plan_concepts.research('F4', P.KINDS) and not plan_concepts.research('K4', P.KINDS),
               'R is research by its meaning in KINDS; F and K are not')
@@ -4344,6 +4370,8 @@ def test_research_findings_only(repo: Path):
         p = R.prompt_for('R7', 1, 1, repo, 'main')
         has(p, r'R7 is a research task.*`plan/\*\*`.*`docs/research/\*\*`.*plan add.*change no code',
             'the research brief: findings where the run merges them, follow-ups queued, no code')
+        has(p, r'land quietly.*findings page.*--pri later.*done --ready.*journal/R7/findings\.html',
+            'F783: research lands quietly, or ends on a findings page a person picks from')
         check('research task' not in R.prompt_for('T1', 1, 1, repo, 'main'), 'and only a research task gets it')
         (R.worktree(1, 'main') / 'docs/research').mkdir(parents=True, exist_ok=True)
         commit_on(repo, 'R7', {'docs/research/parser.md': 'it is slow\n', 'plan/notes.md': 'see parser.md\n'},
@@ -4461,6 +4489,7 @@ def test_research_findings_only(repo: Path):
         eq(R.merge('R9', 'main'), None, 'a kind that is not research merges code as before')
     finally:
         R.C.run['repair_merges'] = True
+        RQ.asks = saved_asks
         if saved_kinds is None:
             R.C.raw['plan'].pop('kinds', None)
         else:
@@ -5574,7 +5603,7 @@ def test_restart_if_upgraded():
 
 def test_code_restart(tmp):
     """F149: a run from a source checkout restarts once its agent_runner code changed on main, on the first free tick (B227)."""
-    from agent_runner import watch as WA
+    from agent_runner import watch_upgrade as WA
     v = '0.60.0'
     r = R.code_restart
     eq(r(True, True, False, v, v), 'restart', 'on, no merge: restart')
@@ -5662,7 +5691,7 @@ def test_code_restart(tmp):
 
 def test_restart_holds_merges():
     """B227: a due restart starts no new merge; the held ones start when none is due any more."""
-    from agent_runner import loop, loop_after, loop_upgrade as LU, undo, watch as WA
+    from agent_runner import loop, loop_after, loop_upgrade as LU, undo, watch_upgrade as WA
     run = loop.Run(mock.Mock(), 1, False, 'main', '', 30, 20, 5)
     done, execs, gate = [], [], threading.Event()
     due, commits, stop, hooks, swept = [True], ['abc'], [False], [set()], []
@@ -5681,6 +5710,7 @@ def test_restart_holds_merges():
                                  git=lambda *a, **k: mock.Mock(stdout=commits[0]),
                                  stack=mock.Mock(**{'fork.return_value': 'main'})), \
                 mock.patch.object(LU.exit_hook, 'busy', lambda: hooks[0]), \
+                mock.patch('agent_runner.merge_run.on', lambda: False), \
                 mock.patch.object(LU.P, 'requests', lambda c, kind: {'T4': {}}), \
                 mock.patch('agent_runner.loop_requests.halt_requests', lambda: {'T3': 'drop'}), \
                 mock.patch.object(loop, 'finish', lambda tid, n, sid, branch: done.append((tid, n, sid))):
@@ -8527,8 +8557,8 @@ def test_part_landed_b969(tmp: Path):
     eq(git(repo, 'status', '--porcelain', '--', 'plan/TODO.md'), '', 'and committed')
     eq(part_landed.after_part('L3a', 'main'), '', 'filed once only; T7 does not name L3a, but it was filed: nothing more')
     got = part_landed.after_part('T2', 'main')
-    eq(got, 'blocked', 'an open task with no leftover and no follow-up asks a person')
-    has(todo.read_text(encoding='utf-8'), r'- \[~\] \*\*T2\*\*.*BLOCKED: DECIDE: T2 landed only part', 'blocked under Needs you')
+    eq(got, 'filed T2a', 'B1046: an open task with no leftover and no follow-up gets the rest filed')
+    has(todo.read_text(encoding='utf-8'), r'- \[ \] \*\*T2a\*\* the printer: the rest of T2', 'filed as its split')
     eq(git(repo, 'status', '--porcelain', '--', 'plan/TODO.md'), '', 'committed too')
     R.init(tmp / 'proj')
 

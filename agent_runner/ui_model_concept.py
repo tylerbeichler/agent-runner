@@ -175,7 +175,29 @@ def concept_frame(row: dict) -> str:
     return decide_frame(row)  # B1040: no copy under its K id: the copy its url (or words) points at
 
 
+def concept_page_link(row: dict) -> dict:
+    """B1062: a concept item with no frame (no kept copy, e.g. filed before F719): its https page as `pagelink`,
+    from its url or its words ('waiting for your OK on <url>'); with neither, `nopage` so its card offers to ask a
+    chat to republish the page instead of showing nothing. {} for a framed item or one that is no concept."""
+    if row.get('label') != 'CONCEPT' or row.get('frame'):
+        return {}
+    url = (row.get('url') or '').strip()
+    if not re.match(r'https?://\S', url):
+        m = re.search(r'https?://\S+', ' '.join(str(row.get(k) or '') for k in ('what', 'title', 'text')))
+        url = m.group(0).rstrip('.,;)') if m else ''
+    return {'pagelink': url} if url else {'nopage': True}
+
+
 PAGE_URL = re.compile(r'(?:https?://\S+|/concept/[A-Za-z]+\d+\w*)')
+
+
+ARTIFACT = re.compile(r'^https?://claude\.ai/(?:code/|public/)?artifacts?/([A-Za-z0-9_-]+)')
+
+
+def page_key(url: str) -> str:
+    """B1044a: what names the page `url` opens: claude.ai/artifact/X, /code/artifact/X and /public/artifacts/X are one page."""
+    m = ARTIFACT.match(url)
+    return f'artifact:{m[1]}' if m else url
 
 
 def decide_frame(row: dict) -> str:
@@ -196,7 +218,7 @@ def decide_frame(row: dict) -> str:
         if tail and (d / f'{tail.group(1)}.html').is_file():
             return f'concept/{tail.group(1)}'
         for u in ([d / f'{tid}.url'] if tid else []) + sorted(d.glob('*.url')):
-            if (u.is_file() and u.read_text(encoding='utf-8').strip() == url and U.CONCEPT_ID.fullmatch(u.stem)
+            if (u.is_file() and page_key(u.read_text(encoding='utf-8').strip()) == page_key(url) and U.CONCEPT_ID.fullmatch(u.stem)
                     and (d / f'{u.stem}.html').is_file()):
                 return f'concept/{u.stem}'
     except Exception:  # noqa: BLE001 - no notes dir: no frame

@@ -35,7 +35,7 @@ function plusBtn(){
 /* the top bar: the menu (with its dot, F128), back, the title, Talk's settings, the state pill, the session, and the view's + (F150) */
 function topHTML(){
   const n=S.thread, p=runPill(S.snap), x=n&&sessionOf(n);
-  return `<button class="icon menu" data-menu aria-label="Menu${S.menuDot?': something needs you':''}">${I.menu}${S.menuDot?'<span class="bdot"></span>':''}</button>${n?`<button class="icon" data-home aria-label="Back">${I.back}</button>`:devBackBtn()}${x&&!isAgent(n)?`<button type="button" class="title" data-chats aria-haspopup="dialog" title="Switch chat"><span class="tt">${esc(threadTitle(n))}</span>${I.chev}</button>`:`<div class="title">${n?`<span class="tt">${esc(threadTitle(n))}</span>`:{talk:'Talk',home:'Home',needs:'Needs you',status:'Running now',plan:'Work',history:'Done',concepts:'Concepts',goals:'Goals',tools:'Devices',settings:'Settings',projects:allTitle()}[S.view]}</div>`}${p.text&&!atAll()?`<button class="pill ${p.cls}" data-view="status" data-k="pill" data-roll data-v="${esc(p.text)}" title="The run: open Running now">${esc(p.text)}</button>`:''}${!n&&S.view==='talk'?`<button class="icon" data-sheet="talk" aria-label="Talk settings" title="Talk settings">${I.settings}</button>`:''}${x&&x.link?`<a class="icon" href="${esc(x.link)}" target="_blank" rel="noopener" aria-label="Open its session" title="Open its session">${I.ext}</a>`:''}${plusBtn()}`;
+  return `<button class="icon menu" data-menu aria-label="Menu${S.menuDot?': something needs you':''}">${I.menu}${S.menuDot?'<span class="bdot"></span>':''}</button>${n?`<button class="icon" data-home aria-label="Back">${I.back}</button>`:devBackBtn()}${x&&!isAgent(n)?`<button type="button" class="title" data-chats aria-haspopup="dialog" title="Switch chat"><span class="tt">${esc(threadTitle(n))}</span>${I.chev}</button>`:`<div class="title">${n?`<span class="tt">${esc(threadTitle(n))}</span>`:{talk:'Talk',home:'Home',needs:'Needs you',status:'Running now',plan:'Work',history:'Done',concepts:'Concepts',goals:'Goals',tools:'Tools',settings:'Settings',projects:allTitle()}[S.view]}</div>`}${p.text&&!atAll()?`<button class="pill ${p.cls}" data-view="status" data-k="pill" data-roll data-v="${esc(p.text)}" title="The run: open Running now">${esc(p.text)}</button>`:''}${!n&&S.view==='talk'?`<button class="icon" data-sheet="talk" aria-label="Talk settings" title="Talk settings">${I.settings}</button>`:''}${x&&x.link?`<a class="icon" href="${esc(x.link)}" target="_blank" rel="noopener" aria-label="Open its session" title="Open its session">${I.ext}</a>`:''}${plusBtn()}`;
 }
 function render(force){
   keepPlace();  // B177
@@ -201,9 +201,21 @@ function talkSplitHTML(){
   return `<div class="shead">Chats</div>${rows||'<div class="none">No chats yet</div>'}`;
 }
 function talkSplit(){
-  const app=$('app'), on=!!S.thread&&!isNew(S.thread)&&chats().some(s=>s.name===S.thread);
+  // F705: off: the sidebar already lists the chats, so a second Chats column only repeated it
+  const app=$('app'), on=false;
   let el=$('talklist');
   if(!el){el=document.createElement('nav');el.id='talklist';el.className='talklist';el.setAttribute('aria-label','Chats');document.querySelector('.shell').appendChild(el)}
   app.classList.toggle('talksplit',on);
   if(on){const h=talkSplitHTML();if(el._h!==h){el._h=h;el.innerHTML=h}}
 }
+/* F709: the lab chat (agent-runner's own dev tool) through this run page, on Devices; only where the project has it */
+S.lab=false;
+async function loadLab(){try{const j=await (await fetch(tq('lab/here'))).json();S.lab=!!(j&&j.lab);if(S.lab&&S.view==='tools')render()}catch(e){}}
+if(!HOME_PAGE)loadLab();
+const labHTML=()=>S.lab?card(`<div class="row setline"><span class="grow"><b>Lab</b><div class="small">Try changes to this page live and ask for them in a chat.</div></span><a class="btn" href="${esc(tq('lab'))}" target="_blank" rel="noopener">Open</a></div>`,'','data-k="lab"'):'';
+/* B1065: a Needs you card opened in place closes at a click outside it (in the main column), as the sheet did at its
+   scrim; a tap on another card opens that one instead (needOpen) */
+if(typeof document!=='undefined')document.addEventListener('click',e=>{
+  const t=e.target;if(!(S.sheet==='need'&&needInline()&&t&&t.closest)||!t.closest('#body')||t.closest('.card.needexp,[data-needopen],#sheet'))return;
+  closeSheet();
+});

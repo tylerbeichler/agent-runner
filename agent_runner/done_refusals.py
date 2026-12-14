@@ -37,15 +37,38 @@ def outcome_refusal(a, c=None) -> str | None:
             known = set(plan_concepts.titles(c.done, c.todo, width=200))
         except (OSError, SystemExit, AttributeError):
             known = None
-    return outcome.refusal(a.id, getattr(a, 'result', None), getattr(a, 'skipped_check', None) or [],
-                           getattr(a, 'by', None) or [], getattr(a, 'filed', None), getattr(a, 'next', None),
-                           getattr(a, 'reproduced', None), _prog(), known, bool(getattr(a, 'blocked', None)))
+    why = outcome.refusal(a.id, getattr(a, 'result', None), getattr(a, 'skipped_check', None) or [],
+                          getattr(a, 'by', None) or [], getattr(a, 'filed', None), getattr(a, 'next', None),
+                          getattr(a, 'reproduced', None), _prog(), known, bool(getattr(a, 'blocked', None)))
+    if why or getattr(a, 'blocked', None):
+        return why
+    if why := _evidence_refusal(a, c):  # F784
+        return why
+    tools = {}
+    try:  # F747: a by-hand check a configured shared tool can run is the agent's to run
+        from agent_runner import state as S
+        tools = S.C.run.get('tools') or {}
+    except Exception:  # noqa: BLE001 - no config: no tools to check against
+        tools = {}
+    return outcome.tool_refusal(getattr(a, 'skipped_check', None) or [], getattr(a, 'by', None) or [], tools, _prog())
+
+
+def _kept(tid: str) -> bool:
+    """B1062: whether concept `tid`'s page has a kept copy (<notes>/concepts/<tid>.html); True when no run is known."""
+    from agent_runner import state as S
+    try:
+        return S.C.notes('concepts', f'{tid}.html').is_file()
+    except Exception:  # noqa: BLE001 - no config: nothing to check against
+        return True
 
 
 def artifact_refusal(a) -> str | None:
     """Why `done` refuses these arguments, or None: a concept task finishes only with the page it published."""
     if a.artifact and not re.match(r'https?://\S+$', a.artifact) and a.artifact != f'/concept/{a.id}':  # F406e: local page
         return f'{_prog()}: --artifact takes the page\'s URL (https://…), not {a.artifact!r}'
+    if a.artifact == f'/concept/{a.id}' and not a.blocked and not _kept(a.id):  # B1062: a local page with no copy shows nothing
+        return (f'{_prog()}: --artifact /concept/{a.id} needs the page kept: publish it with `{_prog()} publish-page '
+                f'<the page>` first, or give its https URL. Nothing ticked.')
     if plan_concepts.concept(a.id) and not a.artifact and not a.blocked:
         return (f'{_prog()}: {a.id} is a concept task: it builds nothing, it publishes a page of options. Publish it '
                 f'(the Artifact tool), then\n    {_prog()} {a.id} "<msg>" --artifact <its url>\nNothing ticked.')
@@ -109,3 +132,17 @@ def review_refusal(a, needed: bool | None = None) -> str | None:
         return (f'{_prog()}: --review {val!r} is not one of {REVIEW_FORMS}, e.g. --review "fixed:the empty case" '
                 f'or --review filed:B12,F13. Nothing ticked.')
     return None
+
+
+def _evidence_refusal(a, c=None) -> str | None:
+    """F784: a bug task's --reproduced is backed by its journal, and an unreproduced one leaves a check by hand."""
+    from agent_runner import bug_evidence
+    journal = None
+    try:
+        if c is not None and c.journal:
+            from agent_runner.done_writeup import journal_entry
+            journal = journal_entry(c, a.id) or None  # no entry written (or not notes.md): nothing to read
+    except Exception:  # noqa: BLE001 - no config: no journal to read
+        journal = None
+    return bug_evidence.refusal(a.id, getattr(a, 'reproduced', None), getattr(a, 'by', None) or [], journal, _prog(),
+                                bool(getattr(a, 'blocked', None)))

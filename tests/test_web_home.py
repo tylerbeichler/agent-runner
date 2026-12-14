@@ -30,6 +30,7 @@ from agent_runner import ui_model as U  # noqa: E402
 from agent_runner import ui_model_actions as UA  # noqa: E402
 from agent_runner import web as W  # noqa: E402
 from _web import TODO, fake_repo, get, post, LOGIC_DRIVER, logic_js, in_tmp  # noqa: E402
+from _webpatch import WP  # noqa: E402
 
 
 LOGIN_DRIVER = r"""
@@ -122,7 +123,7 @@ const env = {S: {snap: {needs, controls: JSON.parse(process.argv[4])}, f: {}, sh
   render: () => env.sheetDraw(), outbox: (n, a, o) => { sent.push([n, a]); env.S.snap.needs = env.S.snap.needs.filter(x => x.id !== o.need); env.sheetDraw() }};
 const known = new Proxy(env, {has: () => true, get: (t, k) => k === Symbol.unscopables ? undefined : k in t ? t[k] : k in globalThis ? globalThis[k] : () => ''});
 env.env = env;
-new Function('known', 'env', 'with (known) {' + logic + 'env.E=E_;' + line('const controlOf=') + line('const ctlBusy=') + slice('const actBtns=', 'const actSure=') + slice('function needBtns(', '/* F85: a task') + slice('function conceptQuestionHTML(', '/* F83') + 'env.needOf=needOf;'
+new Function('known', 'env', 'with (known) {' + logic + 'env.E=E_;' + line('const controlOf=') + line('const ctlBusy=') + slice('const actBtns=', 'const actSure=') + slice('function needBtns(', '/* F85: a task') + slice('function conceptQuestionHTML(', '/* F83') + 'env.needOf=needOf;' + slice('function md(', '\nconst taskChip=') + line('const taskIds=')
   + line('SHEETS.need=') + line('function openSheet(') + slice('function sheetOpener(', 'function sheetDraw(') + slice('function sheetDraw(', '/* --- F97') + 'env.sheetDraw=sheetDraw;env.card0=needCard;env.closeSheet=closeSheet;'
   + slice("document.addEventListener('click',async e=>{", "document.addEventListener('submit'")
   + slice("document.addEventListener('keydown',e=>{\n", "document.addEventListener('input',") + '}')(known, env);
@@ -313,7 +314,7 @@ def test_need_popup_f162(tmp: Path) -> None:
     check('Its page' not in h and h.count('>Open ') == 1, 'F708: one Open for its page, no Its page link', h)
     check('Its page' not in card and card.count('>Open ') <= 1, 'F708: the card has one Open at most, no Its page link', card)
     check('<script>' not in h and '<img onerror' not in h and '&quot;&gt;&lt;img onerror=1&gt;' in h, 'all of it escaped', h)
-    check('<p>| files: &lt;a&gt;</p><p>BLOCKED: CONFIRM</p>' in o['text'] and '<pre' not in o['text'], 'the task text in paragraphs', o['text'])
+    check('<p>A task | files: &lt;a&gt;<br>BLOCKED: CONFIRM</p>' in o['text'] and '<pre' not in o['text'], 'the task text in paragraphs', o['text'])
     check('data-shotclose' in o['big'] and 'What to do' not in o['big'] and 'data-ctl="need_yes"' in o['big'], 'a picture opens in it, the answers stay', o['big'])
     eq((o['esc1'], o['esc2']), (['need', -1], ''), 'Esc closes the picture, then the popup')
     eq(o['buttons'], ['', 1], 'a button of the card answers and opens nothing')
@@ -335,10 +336,10 @@ def test_need_popup_f162(tmp: Path) -> None:
                    ['run_control', {'key': 'need_no', 'tid': 'B160', 'text': 'No', 'note': 'still grey'}],
                    ['toast', 'Write your reply first'], ['answer', {'tid': 'D7', 'text': '8770'}]],
        "what is sent: the reply box's words go with the answer")
-    want = 'class="btn pri" data-ctl="need_answer1" data-tid="D8">Full (recommended)</button><button class="btn" data-ctl="need_answer2" data-tid="D8">No &lt;change&gt;</button>'
+    want = 'class="btn pri" data-ctl="need_answer1" data-tid="D8">Full</button><button class="btn" data-ctl="need_answer2" data-tid="D8">No &lt;change&gt;</button>'
     check(want in o['opts'] and want in o['optsCard'] and 'data-reply="D8"' in o['opts'], "F181c: a DECIDE's options are buttons, the recommended marked, Reply stays", o['opts'])
     eq(o['opt'], [['run_control', {'key': 'need_answer1', 'tid': 'D8', 'text': 'Full', 'note': 'dark too'}]], 'one sends the bare name and the note')
-    want = 'class="btn pri" data-ctl="need_answer1" data-tid="D9">Go with the recommended picks</button><button class="btn" data-ctl="need_answer2" data-tid="D9">Tabs (recommended)</button>'
+    want = 'class="btn pri" data-ctl="need_answer1" data-tid="D9">Go with the recommended picks</button><button class="btn" data-ctl="need_answer2" data-tid="D9">Tabs</button>'
     check(want in o['sheet'] and want in o['sheetCard'] and 'data-reply="D9"' in o['sheet'], "F181b: a pick sheet's easy answers are buttons", o['sheet'])
     eq(o['go'], [['run_control', {'key': 'need_answer1', 'tid': 'D9', 'text': 'Go with the recommended picks'}]], 'a press opens no chat')
     check('>Approve<' in o['pitchHtml'] and 'need_answer2' not in o['pitchHtml'] and '>Chat<' in o['pitchHtml'], 'a pitch draws Approve alone', o['pitchHtml'])
@@ -791,13 +792,13 @@ def test_project_name_b153(tmp: Path) -> None:
           'the top-left is the project name (brand), not agent-runner')
     check('class="logo">ar<' not in run_page and "'agent-runner')}</div>" not in run_page,
           'no ar logo, no agent-runner lead label')
-    with mock.patch.object(W, 'home_port', lambda: 0):
+    with WP(W, 'home_port', lambda: 0):
         eq(W.home_address(), {}, 'Home not installed: no Home link')
     cfg = tmp / 'cfg'
     cfg.mkdir()
     (cfg / 'home.token').write_text('HT\n')
     from agent_runner import home as HM
-    with mock.patch.object(W, 'home_port', lambda: 8770), mock.patch.object(HM, 'config_dir', lambda: cfg):
+    with WP(W, 'home_port', lambda: 8770), mock.patch.object(HM, 'config_dir', lambda: cfg):
         eq(W.home_address(), {'port': 8770, 't': 'HT'}, "Home's port and token for the link")
         eq(W.with_extras({})['home'], {'port': 8770, 't': 'HT'}, 'in the run page snapshot')
     if not shutil.which('node'):
@@ -1521,7 +1522,7 @@ def test_all_projects_answer_stuck_f698(tmp: Path) -> None:
     check(all(i >= 0 for i in at) and at == sorted(at), 'the stuck run first, above the bar and Needs you', at)
     check('Idle with 2 tasks queued' in f and 'data-prestart="b"' in f and '>Restart<' in f, 'its card says why, with Restart', f)
     a = f.split('data-k="pneed:a"')[1].split('data-k="pneed:')[0]
-    check('data-papick="0"' in a and 'Full (recommended)' in a and '>Small<' in a and '>Open<' in a, 'the options as buttons, Open beside them', a)
+    check('data-papick="0"' in a and 'pri" data-papick="0"' in a and '>Full<' in a and '(recommended)' not in a and '>Small<' in a and '>Open<' in a, 'the options as buttons, Open beside them', a)
     c = f.split('data-k="pneed:c"')[1]
     check('data-papick' not in c and '>Answer<' in c, 'a question with no options keeps Answer', c)
     check('Answering “Small”' in o['held'] and 'data-paundo="a"' in o['held'] and o['early'] == 0, 'a picked option waits with Undo', o['held'])

@@ -15,7 +15,7 @@ re-reads it on every turn pays again. So the backlog is a command instead:
     ./run plan block <ID> --until CHECK[,CHECK] WHY   the same, waiting on what this machine checks by itself (below)
     ./run plan unblock <ID> [NOTE]   reopen: [ ], drop "BLOCKED: …", append NOTE (what unblocked it)
     ./run plan move <ID> WHERE   WHERE = top | before ID | after ID | in SECTION (its end); sub-items follow
-    ./run plan add PREFIX TEXT [--files A,B] [--after X,Y] [--test T] [--journal D] [--model M] [--size simple|complex] [--needs TOOL] [--pri LEVEL] [--alone] [--ui] [--last] [--force] [@ WHERE]
+    ./run plan add PREFIX TEXT [--files A,B] [--after X,Y] [--test T] [--journal D] [--model M] [--size simple|complex] [--needs TOOL] [--pri LEVEL] [--alone] [--ui] [--branch lane/NAME] [--last] [--force] [@ WHERE]
                                  new "- [ ] **<next free id>** TEXT | files: A, B | after: X, Y …"; prints
                                  the id (warns without --files or --test). Refused (exit 3, nothing written) when an open task looks like the
                                  same work: `plan note` it there, or --force when it is different work.
@@ -23,6 +23,8 @@ re-reads it on every turn pays again. So the backlog is a command instead:
                                  --last: at the end of Next, with `after: all above` (below)
                                  add V [TEXT] [--now]: a release (below); --alone: it runs alone (below)
                                  --ui: the task changes the interface (a restyle holds it; words never count)
+                                 --branch lane/NAME: it lands on branch lane/NAME, made from the main branch if
+                                 new; on the main plan it stays blocked until that branch merges into main
     ./run plan drop <ID> WHY     not done but not wanted (a duplicate, overtaken): archived with "dropped: WHY";
                                  a slot running it is stopped, its branch deleted unmerged (B19). The last open
                                  part of a split task: that ticks if a part landed, else is one whole task again
@@ -1015,7 +1017,9 @@ SKIPPED = ('Stretch', PARKED)
 # The id letters when a repo names none in [plan] kinds: kinds of work any project has
 KINDS = {'B': 'bug: something that worked, or should, is broken', 'F': 'feature: new behaviour',
          'T': 'tests and tooling: the gate, scripts, CI, the build', 'D': 'docs',
-         'R': 'research: find out, measure or check; no product change', 'C': 'cleanup: refactor, remove, tidy',
+         'R': 'research: find out, measure or check; no product change; it files its follow-ups and lands '
+              'quietly, unless the result needs a person\'s pick: then it ends on one findings page '
+              '(done --ready, fix tasks parked --pri later)', 'C': 'cleanup: refactor, remove, tidy',
          'K': 'concept: nothing is built yet; research the repo and publish an Artifact page of 2-3 options and a '
               'recommendation; the build waits for a person\'s OK',
          'V': 'release: waits for everything ahead of it, then starts beside running tasks; other merges wait '
@@ -1093,6 +1097,26 @@ def ui_flag(rest: list[str]) -> tuple[list[str], bool | None]:
         if a in ('--ui', '--no-ui'):
             flag = a == '--ui'
     return [a for a in rest if a not in ('--ui', '--no-ui')], flag
+
+
+def branch_flag(rest: list[str]) -> tuple[list[str], str | None]:
+    """F732: `plan add` arguments without `--branch lane/NAME` (`--branch NAME` and the hidden alias `--lane NAME`), and the
+    NAME given ('' for a bad one, None when not given). The task lands on branch lane/NAME, not the main branch
+    (concept K51): ` | branch: lane/NAME` on its line."""
+    from agent_runner import branch_queue as bq
+    out, branch, i = [], None, 0
+    while i < len(rest):
+        if rest[i] in ('--branch', '--lane'):
+            branch = rest[i + 1] if i + 1 < len(rest) else ''
+            i += 2
+            continue
+        if rest[i].startswith(('--branch=', '--lane=')):
+            branch = rest[i].split('=', 1)[1]
+        else:
+            out.append(rest[i])
+        i += 1
+    branch = branch if branch is None else branch.removeprefix(bq.PREFIX)
+    return out, (branch if branch is None or bq.valid(branch) else '')
 
 
 def open_release(ls: list[str]) -> str:
@@ -1399,6 +1423,8 @@ def add(prefix: str, text: str, where: str | None = None, ref: str | None = None
         raise SystemExit(f'{PROG}: --pri must be one of {" | ".join(PRI)}, not {pri!r}')
     todo, done = ensure(todo, done)
     text = one_line(text)
+    from agent_runner import bug_evidence  # F784: a repeat of a ticked bug names it
+    text = bug_evidence.linked(prefix, text, done)
     tid = next_id(prefix, [todo, done, *_other_checkouts(todo, done)], reserved(todo))
     reserve(todo, tid)
     ls = list(lines(todo))
@@ -2865,11 +2891,11 @@ def concept_copy_backfill(c, done) -> list[str]:
 
 
 def _p_concept(a, x):
-    """`plan concept "TITLE" --page URL [--files A,B]` (F108): file a concept page shown inline, waiting for an OK."""
+    """`plan concept "TITLE" --page URL [--file PAGE] [--files A,B]` (F108; --file F719): file a concept page shown inline, waiting for an OK."""
     from agent_runner.plan_concepts import concept_shown  # C52: the module imports this one
     words, opts, it = [], {}, iter(a.rest)
     for w in it:
-        if w in ('--page', '--files'):
+        if w in ('--page', '--files', '--file'):
             opts[w[2:]] = next(it, '')
         else:
             words.append(w)
@@ -2881,12 +2907,27 @@ def _p_concept(a, x):
             x.c.notes('concepts', f'{tid}.html').write_bytes(src.read_bytes())
             x.c.notes('concepts', f'{tid}.url').write_text(f'/concept/{tid}\n', encoding='utf-8')
             return f'/concept/{tid}'
+    src_file = Path(opts['file']).expanduser() if opts.get('file') else None
+    if x.c and not page and not local and src_file and src_file.is_file():  # B1093: kept on the run page alone
+        def local(tid):
+            from agent_runner.page_copy import inline_images
+            x.c.notes('concepts', f'{tid}.html').write_bytes(inline_images(src_file))
+            x.c.notes('concepts', f'{tid}.url').write_text(f'/concept/{tid}\n', encoding='utf-8')
+            return f'/concept/{tid}'
     if not title or not (local or re.match(r'https?://\S+$', page)):
-        print(f'{PROG} concept "<what the page shows options for>" --page <the page\'s URL> [--files A,B]',
+        print(f'{PROG} concept "<what the page shows options for>" (--file <the page> | --page <the page\'s URL>) [--files A,B]',
               file=sys.stderr)
         return 2
     files = [f for f in re.split(r'[,\s]+', opts.get('files') or '') if f] or None
+    if src_file and not src_file.is_file():
+        print(f'{PROG} concept: --file {src_file}: no such file', file=sys.stderr)
+        return 2
+    _warn_missing_pictures(src_file)
     kid, bid = concept_shown(title, page, files, todo=x.todo, done=x.done, local=local)
+    if x.c and src_file and not local:  # F719: the session's own copy of the page it published (claude.ai cannot be fetched)
+        from agent_runner.page_copy import inline_images  # B1060: its pictures go inside the copy
+        x.c.notes('concepts', f'{kid}.html').write_bytes(inline_images(src_file))
+        x.c.notes('concepts', f'{kid}.url').write_text(page + '\n', encoding='utf-8')
     if x.c and not local:
         concept_copy(x.c, page, kid)  # B882: the copy publish-page kept of this claude.ai page
         concept_copy_backfill(x.c, x.done)
@@ -2995,6 +3036,14 @@ def _p_change(a, x):
     return x.say(change(a.id, _text(a)) + _ps.big_note(a.id, x))
 
 
+def _warn_missing_pictures(src) -> None:
+    """B1119: say loudly which pictures a concept page names that are not beside it (the copy cannot show them)."""
+    from agent_runner.page_copy import missing_images
+    if src and (gone := missing_images(src)):
+        print(f'WARNING: {src} names pictures with no file beside it, so the run\'s copy cannot show them: '
+              + ', '.join(gone), file=sys.stderr)
+
+
 def _p_concept_updated(a, x):
     """`plan concept-updated K "<what changed>" [--file PAGE]` (F197a): a chat updated concept K's page at the same
     link; the run shows it as Updated with those words. --file: the updated page, copied over the run's copy."""
@@ -3009,6 +3058,7 @@ def _p_concept_updated(a, x):
     if not x.c or not re.fullmatch(r'[A-Za-z]+\d+\w*', a.id) or not what or (page and not Path(page).is_file()):
         print(f'{PROG} concept-updated <concept id> "<what changed>" [--file <the updated page>]', file=sys.stderr)
         return 2
+    _warn_missing_pictures(Path(page) if page else None)
     return x.say(f'concept {a.id} updated (version {concept_news.updated(x.c, a.id, what, page)}): '
                  'the run shows it as Updated until its details are opened')
 
@@ -3148,6 +3198,11 @@ def _p_add(a, x):
     now = rel and '--now' in a.rest
     rest, solo = alone_flag(a.rest)  # F130: --alone tags it `(alone)`
     rest, ui = ui_flag(rest)  # F677: --ui marks a task that changes the interface
+    rest, br = branch_flag(rest)  # F732: --branch lane/NAME lands it on that branch
+    if br == '':
+        print(f'{PROG}: not added: --branch takes lane/NAME, NAME in lower case letters, digits, ".", "_", "-"',
+              file=sys.stderr)
+        return 2
     try:
         text, where, keyed, pri, force = add_args([r for r in rest if not (rel and r == '--now')])
     except SystemExit as e:
@@ -3168,7 +3223,7 @@ def _p_add(a, x):
             keyed += f' | after: {ALL}'  # it waits for everything ahead of it
         if not where and not given:
             where = 'bottom'  # the end of the leading section: behind the work queued there
-    text += keyed + (' | ui: yes' if ui else '')
+    text += keyed + (' | ui: yes' if ui else '') + (f' | branch: lane/{br}' if br else '')
     if why := _needs_wrong(text):  # F168
         print(f'{PROG}: not added: {why}', file=sys.stderr)
         return 2

@@ -1,8 +1,7 @@
-"""F192a: the question a chat waits on, for the question card: the DECIDE line with options that its last answer ends on,
-or, talked about since (F430), an earlier one.
+"""F192a: the question a chat waits on, for the question card. B1076: the option-tasks file the chat wrote asks it
+(`file_asks`); a reply's words, a DECIDE line included, are never read for a question.
 
-Read from the session's transcript, as the run reads it to file the question under Needs you (`control.control_state`,
-`plan_question.decide_question`), so the card and Needs you ask the same words."""
+`ask_of` words a file's question as its DECIDE item under Needs you, so the card and Needs you ask the same words."""
 
 from __future__ import annotations
 
@@ -38,8 +37,12 @@ def ask_of(text: str, uuid: str = '', bare: bool = False) -> dict | None:
         out['page'] = links[0].rstrip('.,;)')
         try:  # the run's own copy of that page (publish-page's), framed on the card as in Needs you
             from agent_runner.ui_model import decide_frame
-            if frame := decide_frame({'label': 'DECIDE', 'url': out['page']}):
+            if frame := decide_frame({'label': 'DECIDE', 'url': out['page']}) or _concept_frame(out['page'], q or ''):
                 out['frame'] = frame
+            elif kid := _fetched_copy(out['page'], q or ''):
+                out['frame'] = f'concept/{kid}'  # B1056: no copy anywhere: the page fetched once and kept as it
+            else:
+                _log_no_copy(out['page'])
         except ImportError:  # no run state: the link alone
             pass
     else:  # F582: no link, but it names a concept (K task) whose page the run has: that page, framed
@@ -62,6 +65,50 @@ def _options_page(url: str) -> bool:
     except ImportError:  # no run state: only the shape of the link
         return bool(re.search(r'^https://claude\.ai/|/concept/[A-Za-z]+\d', url))
     return options_page(url) or options_page(url, decide_frame({'label': 'DECIDE', 'url': url}))
+
+
+def _concept_frame(url: str, q: str) -> str:
+    """B1044a: a link with no matching copy: the copy of the concept filed with that page (its plan line's
+    'concept page: URL', any form of the same artifact link), else of a K id the question names; '' for none."""
+    from agent_runner.ui_model import concept_copy
+    from agent_runner.ui_model_concept import page_key
+    from agent_runner import plan as P, state as S
+    try:
+        c = getattr(S, 'C', None)  # the run's own plan; none outside a run: no plan read (P.ensure would exit)
+        text = ''.join(Path(f).read_text(encoding='utf-8') for f in P.ensure(c.todo, c.done)) if c else ''
+    except (SystemExit, OSError):
+        text = ''
+    filed = [m[1] for m in re.finditer(r'^- \[.\] \*\*(K\d+[a-z0-9]*)\*\*.*?concept page: (https?://\S+)', text, re.M)
+             if page_key(m[2].rstrip('.,;)')) == page_key(url)]
+    k = next((k for k in filed + re.findall(r'\bK\d+[a-z0-9]*\b', q) if concept_copy(k)), '')
+    return f'concept/{k}' if k else ''
+
+
+def _fetched_copy(url: str, q: str) -> str:
+    """B1056: fetch the options page `url` once and save it as the local copy of the K id the question names; that
+    id, or '' for no K id, a failed fetch or no run here."""
+    try:
+        from agent_runner import page_copy, state as S
+        if not getattr(S, 'C', None):
+            return ''
+        return page_copy.fetch_copy(url, next(iter(re.findall(r'\bK\d+[a-z0-9]*\b', q)), ''))
+    except (Exception, SystemExit):  # noqa: BLE001 - a fetch never breaks the card
+        return ''
+
+
+_LOGGED: set[str] = set()
+
+
+def _log_no_copy(url: str) -> None:
+    """B1044a: run.log says, once per link and run, that a question's options page has no local copy to frame."""
+    try:
+        from agent_runner import state as S
+        key = f"{S.C.notes('run.log')} {url}" if getattr(S, 'C', None) else ''
+        if key and key not in _LOGGED:
+            _LOGGED.add(key)
+            S.log(f'question page {url}: no local copy to frame; its card links it')
+    except (Exception, SystemExit):  # noqa: BLE001 - logging never breaks the card (no run here: S.C exits)
+        pass
 
 
 def filed_page(kid: str) -> str:
@@ -141,129 +188,95 @@ def _about(d: dict) -> bool:
 
 
 def ask(rows, bare: bool = False) -> dict | None:
-    """The question transcript entries `rows` leave open; None when the person has spoken since, or Claude's turn goes on
-    after it (a tool call). F430: messages about it (`is_about`) and Claude's replies to them leave it open, until a reply
-    ends on another DECIDE line. `bare` as `ask_of`."""
-    from agent_runner.control import message_text, person_turn
+    """The question transcript entries `rows` leave open: B1076, the last one an option-tasks file the chat wrote asks
+    (`file_asks`); no words of a reply, a DECIDE line included, are read for one. None when the person has answered
+    since, or Claude's turn goes on. `bare` as `ask_of`."""
+    asks = file_asks(rows, bare)
+    return asks[-1] if asks else None
+
+
+def _option_file(x: dict) -> dict | None:
+    """B1061: the option-tasks JSON a Write/Edit tool call `x` wrote, from its content or else the file on disk."""
+    inp = x.get('input') or {}
+    path = str(inp.get('file_path') or inp.get('path') or '')
+    if '/option-tasks/' not in path.replace('\\', '/') or not path.endswith('.json'):
+        return None
+    for read in (lambda: inp['content'] if str(x.get('name')).lower() == 'write' else Path(path).read_text(), lambda: Path(path).read_text()):
+        try:
+            data = json.loads(read())
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if isinstance(data, dict) and str(data.get('question') or '').strip() and isinstance(data.get('options'), (dict, list)):
+            return {**data, 'path': path}
+    return None
+
+
+def _file_question(data: dict, uuid: str, bare: bool) -> dict | None:
+    """B1076: `ask_of` of the question option-tasks file `data` holds, worded as its DECIDE item is (the options in
+    a bracket, the recommended one marked; its 'page' or 'link' after), so the card frames its page as Needs you does."""
+    names = []
+    for name in data['options']:  # a dict of option -> tasks, or a plain list of option names
+        name = ' '.join(str(name.get('name', '') if isinstance(name, dict) else name).split()).replace(' / ', ', ')
+        if name:
+            names.append(name.replace('[', '(').replace(']', ')'))
+    q = re.sub(r'\s*\[[^\]]*\]\s*$', '', ' '.join(str(data['question']).split()))
+    link = str(data.get('page') or data.get('link') or '').strip()
+    line = f'DECIDE: {q}' + (f' [{" / ".join(names)}]' if names else '') + (f' {link}' if link.startswith('http') else '')
+    return ask_of(line, uuid, bare)
+
+
+def file_asks(rows, bare: bool = False) -> list[dict]:
+    """B1061/B1076: the questions a chat asks by writing option-tasks files (`option_tasks`) since the person last
+    answered, in order, read from that JSON and never from a reply's words: `ask_of` entries, 'id' the writing entry's
+    uuid ('<uuid>#2'… for more in one entry). A file written again asks once, as last written. F430: a message about
+    a question (`is_about`) leaves them open unless its words name one of its options. [] while the turn goes on."""
+    from agent_runner.control import control_state, message_text, person_turn
     from agent_runner.feed import queued_message
-    parts: list[list] = [[]]  # what the person's last other words began, and then each message about the question
+    found: dict[str, tuple[dict, str]] = {}
+    asking = False  # the turn that wrote them is the last one
     for d in rows:
         if not isinstance(d, dict) or d.get('isSidechain'):
             continue
         d = queued_message(d) or d  # typed during a turn
         if d.get('type') == 'user' and person_turn(d):
-            if _about(d) and _about_answers(parts, d, bare):  # B1019: an answer typed as 'About your question …'
-                parts = [[]]
-            elif _about(d) or any(crossed(p, d) for p in parts[::-1]):  # a second quick message crosses it too
-                parts.append([])
-            elif not (len(parts) > 1 and message_text(d).startswith('[Request interrupted')):  # a reply cut short answers nothing
-                parts = [[]]
-        parts[-1].append(d)
-    out = _ends_on(parts[0], bare)[1]
-    if out and restates(rows, out):  # B1015: the person just answered it; the session should act, not ask again
-        out = None
-    for part in parts[1:]:
-        asks, new = _ends_on(part, bare)
-        out = new if asks else out
-    return out
+            text = message_text(d)
+            if not (_about(d) and not _names_option(found, text, bare) or text.startswith('[Request interrupted')):
+                found = {}
+            asking = False  # F430: a reply to words about it under way leaves it open
+        elif d.get('type') == 'assistant':
+            paths: list[str] = []
+            for x in (d.get('message') or {}).get('content') or ():
+                if isinstance(x, dict) and x.get('type') == 'tool_use' and str(x.get('name')).lower() in ('write', 'edit', 'multiedit'):  # the harness's own are lower case
+                    if data := _option_file(x):
+                        paths += [] if data['path'] in paths else [data['path']]
+                        uuid = str(d.get('uuid') or '')
+                        i = paths.index(data['path']) + 1  # a file written twice in one entry keeps its place
+                        found.pop(data['path'], None)
+                        found[data['path']] = (data, f'{uuid}#{i}' if uuid and i > 1 else uuid)
+                        asking = True
+    if not found or asking and control_state(rows)['last'] == 'tool':
+        return []
+    return [a for data, uuid in found.values() if (a := _file_question(data, uuid, bare))]
 
 
-COMMON = frozenset('this that with what should which from have they them your about will would there their then '
-                   'than also just into more only when some like does want make could each other these those been '
-                   'were being here such recommended question answer change'.split())
-
-
-def words(text: str) -> set[str]:
-    """B1015/B1019: the content words of `text` (lower case, 4 letters or more, no common ones)."""
-    return {w for w in re.findall(r'[a-z0-9][a-z0-9-]{3,}', (text or '').lower()) if w not in COMMON}
-
-
-def overlap(a: set[str], b: set[str]) -> int:
-    """How many words of `a` meet one of `b`, the same or one starting the other ('wait', 'waiting')."""
-    return sum(1 for x in a if any(x == y or x.startswith(y) or y.startswith(x) for y in b))
-
-
-RESTATED = 0.5  # B1015: this share of a new question's words in the question just answered (and its answer): the same one
-
-
-def _about_answers(parts: list[list], d: dict, bare: bool) -> bool:
-    """B1019: does the person's message `d`, typed as 'About your question …', answer the question open in `parts`
-    (`ask`'s)? Its words after the prompt name an option (F676: no yes or no words are read); a question back is no
-    answer."""
-    from agent_runner.control import message_text
-    a = None
-    for p in parts:
-        asks, new = _ends_on(p, bare)
-        a = new if asks or p is parts[0] else a
-    text = message_text(d).strip()
+def _names_option(found: dict, text: str, bare: bool) -> bool:
+    """B1019: do the words after 'About your question …' in `text` name an option of a question in `found`? A
+    question back is no answer."""
     said = text.split(NOT, 1)[1].strip() if NOT in text else ''
-    if not (a and said) or said.endswith('?'):
+    if not said or said.endswith('?'):
         return False
-    low, names = said.lower(), [str(o.get('name') or '').strip().lower() for o in a.get('options') or []]
-    return any(n and (low.startswith(n) or len(low) >= 4 and n.startswith(low)) for n in names)
+    low = said.lower()
+    for data, uuid in found.values():
+        a = _file_question(data, uuid, bare) or {}
+        names = [str(o.get('name') or '').strip().lower() for o in a.get('options') or []]
+        if any(n and (low.startswith(n) or len(low) >= 4 and n.startswith(low)) for n in names):
+            return True
+    return False
 
 
-def restates(rows, a: dict) -> bool:
-    """B1015: does question `a`, which the last answer in `rows` ends on, restate the question the answer before it
-    ended on, that the person's message between them answered (`answers`)? Then the answer already says what to do."""
-    from agent_runner.control import message_text, person_turn
-    said = [d for d in rows if isinstance(d, dict) and not d.get('isSidechain')
-            and (d.get('type') == 'assistant' and message_text(d).strip() or d.get('type') == 'user' and person_turn(d))]
-    if len(said) < 3 or said[-1].get('type') != 'assistant' or said[-2].get('type') != 'user' or said[-3].get('type') != 'assistant':
-        return False
-    if (said[-1].get('uuid') or a['id']) != a['id'] or said[-3].get('uuid') == a['id']:  # `a` is the newest answer's
-        return False
-    before = ask_of(message_text(said[-3]), bare=True)
-    reply = message_text(said[-2])
-    if not before or not answers(before, reply):
-        return False
-    new = words(a['question'])
-    old = words(before['question'] + ' ' + reply + ' ' + ' '.join(o.get('name', '') for o in before.get('options') or []))
-    return bool(new) and overlap(new, old) >= RESTATED * len(new)
-
-
-CROSSED = 8.0  # s: B953: a message sent this soon after a question was on its way before the person could read it
-
-
-def _when(d: dict) -> float | None:
-    """A transcript entry's time, epoch s; None when it has none."""
-    import datetime as dt
-    t = d.get('timestamp')
-    try:
-        return dt.datetime.fromisoformat(str(t).replace('Z', '+00:00')).timestamp() if t else None
-    except ValueError:
-        return None
-
-
-def crossed(rows: list[dict], d: dict) -> bool:
-    """B953: did the person's message `d` cross the question `rows` (the entries before it) end on? Sent within
-    CROSSED of it and naming none of its options, it was written before the question was read, so it answers nothing
-    and the question stays open (as for a message `is_about` it). A tap on an option, or an answer by name, does answer."""
-    from agent_runner.control import message_text
-    asks, a = _ends_on(rows, True)
-    said = next((x for x in reversed(rows) if x.get('type') == 'assistant'), None)
-    at, now = (_when(said) if said else None), _when(d)
-    if not (asks and a and at is not None and now is not None and 0 < now - at < CROSSED):  # the same instant: no times to go by
-        return False
-    said_text = message_text(d).strip()
-    text = said_text.lower()
-    if not text or answer_to(said_text) is not None:
-        return False
-    names = [str(o.get('name') or '').strip().lower() for o in a.get('options') or []]
-    return not any(n and (text.startswith(n) or n.startswith(text)) for n in names)
-
-
-def _ends_on(rows: list[dict], bare: bool = False) -> tuple[bool, dict | None]:
-    """Whether the last answer in `rows` ends on a DECIDE line, and its `ask_of`."""
-    from agent_runner.control import control_state, message_text
-    st = control_state(rows)
-    if st['last'] != 'claude':
-        return False, None
-    said = next((d for d in reversed(rows) if d.get('type') == 'assistant' and message_text(d).strip()), {})
-    items = (said.get('message') or {}).get('content')
-    if any(isinstance(x, dict) and x.get('type') == 'tool_use' for x in (items if isinstance(items, list) else ())):
-        return False, None  # a call in the same entry; one after it is `control_state`'s to see
-    return bool(decide_question(st['text'])), ask_of(st['text'], str(said.get('uuid') or ''), bare)
+def file_ask(rows) -> dict | None:
+    """B1061: the last question `file_asks` reads, or None."""
+    return ask(rows)
 
 
 def chat_needs(sessions: list[dict]) -> list[dict]:
@@ -284,6 +297,10 @@ def chat_needs(sessions: list[dict]) -> list[dict]:
         if tapped(q['question']):  # B925: an option's tasks were queued with a tap: answered
             continue
         if chat_settled.settled_question(q['question'], float(r.get('at') or 0)):  # B958: its item was settled
+            continue
+        if chat_settled.concept_confirmed(q['question'], q.get('options'), float(r.get('at') or 0)):  # B1085
+            continue
+        if chat_settled.filed_concept_settled(q['question'], q.get('options'), sid, float(r.get('at') or 0)):  # F779
             continue
         if settled_elsewhere(q['question']):  # BUG9: about another project's item, settled there
             continue
@@ -395,14 +412,12 @@ def open_asks(rows, bare: bool = False) -> list[dict]:
                 named.append((len(kept), n))
                 d = {**q, 'message': {**(q.get('message') or {}), 'content': f'{ABOUT}{n}{NOT}'}}  # `ask` reads it as no answer
         kept.append(d)
-    first = ask(kept, bare)
-    if not first:
+    every = file_asks(kept, bare)  # B1076: the option-tasks files asked them
+    if not every:
         return []
-    at = next((i for i in range(len(kept) - 1, -1, -1) if isinstance(kept[i], dict) and kept[i].get('type') == 'assistant'
-               and kept[i].get('uuid') == first['id']), None)
-    said = kept[at] if at is not None else None
-    every = asks_of(message_text(said), first['id'], bare) if said else []
-    every = every if any(a['id'] == first['id'] for a in every) else [first]
+    ids = {a['id'].split('#')[0] for a in every}
+    at = next((i for i, d in enumerate(kept) if isinstance(d, dict) and d.get('type') == 'assistant'
+               and d.get('uuid') in ids), None)
     # B891: only answers named since the message that asks: one to an earlier question closes none of these
     named = [re.sub(r'\s*\[[^\]]*\]$', '', n).strip() for i, n in named if at is None or i > at]  # its options' bracket too
     if any(n not in {a['question'].strip() for a in every} for n in named):
@@ -467,9 +482,9 @@ def passed_by(rows, bare: bool = True) -> list[dict]:
                 seg.append(d)
                 continue
             out = [a for a in out if not answers(a, text)]
-            a = _ends_on(seg, bare)[1]
-            if a and not answers(a, text) and all(a['id'] != x['id'] for x in out):
-                out.append(a)
+            for a in file_asks(seg, bare):  # B1076: the questions its files asked, not its reply's words
+                if not answers(a, text) and all(a['id'] != x['id'] for x in out):
+                    out.append(a)
             seg = []
         seg.append(d)
     now = ask(rows, bare)

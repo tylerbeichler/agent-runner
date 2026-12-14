@@ -259,7 +259,7 @@ def test_hand_over(tmp: Path) -> None:
             lock = until(lambda: plat.lock(S.C.notes('run.lock')))
             said.clear()
             off.reset_mock()
-            with mock.patch.object(W, 'home_only', lambda: private):
+            with WP(W, 'home_only', lambda: private):
                 srv = W.start_web()
             p = srv.server_address[1]
             if https:
@@ -291,7 +291,7 @@ def test_hand_over(tmp: Path) -> None:
                 srv = serve_web()
                 S.C.notes('page.stop').write_text(str(os.getpid()), encoding='utf-8')
                 return srv
-            with mock.patch.object(W, 'start_web', slow):
+            with WP(W, 'start_web', slow):
                 p, page = stop()
             check(until(lambda: not plat.alive(pids[0])) and pids[0] != pids[1], 'the next run ended the first')
             eq((p, get_code(page)), (port, 200), 'had its port, and handed it over again')
@@ -466,9 +466,9 @@ def test_bind_no_lookup() -> None:
 def test_home_starts(tmp: Path) -> None:
     print('F402b3b: Home can start it again only when Home opens the page, answers and lists the project')
     for only, links, want in ((True, ['http://h/p/proj/'], True), (True, [], False), (False, ['http://h/p/proj/'], False)):
-        with mock.patch.object(W, 'home_only', lambda: only), mock.patch.object(H, 'site_links', lambda *a, **k: links):
+        with WP(W, 'home_only', lambda: only), mock.patch.object(H, 'site_links', lambda *a, **k: links):
             eq(P.home_starts(), want, f'Home alone opens it: {only}, it routes the project: {bool(links)}')
-    with mock.patch.object(W, 'home_only', lambda: True), mock.patch.object(H, 'site_links', side_effect=TypeError('x')), \
+    with WP(W, 'home_only', lambda: True), mock.patch.object(H, 'site_links', side_effect=TypeError('x')), \
             mock.patch.object(S, 'log'):
         eq(P.home_starts(), False, 'cannot be told: it stays')
     env: dict = {}
@@ -502,7 +502,9 @@ def test_stop_command(tmp: Path) -> None:
             r = cmd('stop')
             check(r.returncode == 0 and 'ended' in r.stdout, 'it is ended', r.stdout + r.stderr)
             check(ended(root, pid), 'the process is gone')
-            eq((get_code(f'http://127.0.0.1:{port}/?t={W.web_token()}'), P.urls(root), S.C.notes('page.stop').exists()), (0, [], False),
+            gone = lambda: (get_code(f'http://127.0.0.1:{port}/?t={W.web_token()}'), P.urls(root), S.C.notes('page.stop').exists())  # noqa: E731
+            until(lambda: gone() == (0, [], False))  # its socket, web.url and the ask go after the lock: wait for them
+            eq(gone(), (0, [], False),
                'its page, web.url and the ask too')
         finally:
             if plat.alive(pid):

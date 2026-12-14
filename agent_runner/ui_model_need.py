@@ -46,7 +46,7 @@ def need_answers(row: dict) -> list[dict]:
     name; F181b: its pick sheet's easy answers too), Done for a blocked item; [] when only a reply fits."""
     label, said = row.get('label', ''), f'{row.get("ask", "")} {row.get("what", "")}'
     if label == 'DECIDE' and any(isinstance(o, dict) for o in row.get('options') or []):
-        return [{'label': o['name'] + (' (recommended)' if o.get('rec') else ''), 'value': o['name']}
+        return [{'label': o['name'], 'value': o['name'], 'rec': bool(o.get('rec'))}  # F713: the highlight marks it
                 for o in row['options']]
     if row.get('options'):
         names = [str(o) for o in row['options']]
@@ -68,7 +68,7 @@ def need_options(row: dict) -> list[str]:
     """F143: the possible answers to a Needs you row for a chat's first message: its answers, else a pick sheet's
     questions with theirs; [] when only a reply fits."""
     if not row.get('picks') and (answers := row.get('answers') or need_answers(row)):  # F181b: a sheet's are its questions
-        return [a['label'] for a in answers]
+        return [a['label'] + (' (recommended)' if a.get('rec') else '') for a in answers]  # F713: plain text keeps it
     label = row.get('label', '')
     if label == 'DECIDE':
         try:
@@ -247,7 +247,15 @@ def rename_chat(chat: str, title: str) -> dict:
 
 
 def task_text(tid: str) -> dict:
-    """F85: a task's whole text, as `plan ID` prints it: {'ok', 'id', 'text'}."""
+    """F85: a task's whole text, as `plan ID` prints it: {'ok', 'id', 'text'}. B1069: an outcome item's is its task's;
+    the by-hand list has none."""
+    from agent_runner import outcome
+    if (tid or '').startswith(outcome.PREFIX):
+        own = outcome.task_of(tid)
+        if not U.TASK_ID.fullmatch(own):
+            return {'ok': True, 'id': tid, 'text': ''}
+        r = U.call(['plan', own])
+        return {'ok': r['ok'], 'id': tid, 'text': r['out'] if r['ok'] else '', 'out': '' if r['ok'] else r['out']}
     if not U.TASK_ID.fullmatch(tid or ''):
         return {'ok': False, 'id': tid, 'out': f'a task id (F83), not {tid!r}'}
     r = U.call(['plan', tid])
@@ -368,14 +376,14 @@ def need_answers(row: dict) -> list[dict]:  # noqa: F811 - F192d3: the plain ans
 from agent_runner.ui_model_actions import answer as _answer_sends  # noqa: E402
 
 
-def answer(tid: str, text: str, button: bool = False, note: str = '') -> dict:  # noqa: F811
+def answer(tid: str, text: str, button: bool = False, note: str = '', keys=None) -> dict:  # noqa: F811
     """F192d3: a button's answer to a DECIDE whose option has stored tasks queues them (`option_tasks.queue`, once
     however often it is pressed) and settles the item with that said, instead of leaving the work to a session; every
     other answer as `_answer_sends`."""
     row = U.need_row(tid) if button and U.TASK_ID.fullmatch(tid or '') and U.need_label(tid) == 'DECIDE' else None
     q = (row or {}).get('what') or ''
     if not q or not option_counts(row).get(text):
-        return _answer_sends(tid, text, button, note)
+        return _answer_sends(tid, text, button, note, keys)  # B1107: a pitch's shown change keys
     from agent_runner import option_tasks
     queued = option_tasks.queue(q, text, item=tid)  # B1022
     if not queued:  # queued already by another press: the item settles as it would anyway
@@ -437,7 +445,7 @@ def snapshot(*a, **kw) -> dict:  # noqa: F811 - F611: the held goal tasks on the
 _answer_goal_plain = answer
 
 
-def answer(tid: str, text: str, button: bool = False, note: str = '') -> dict:  # noqa: F811
+def answer(tid: str, text: str, button: bool = False, note: str = '', keys=None) -> dict:  # noqa: F811
     """F611: Merge or Not yet on a held goal task's card goes to `asks.answer_goal_held`; every other answer as
     before."""
     if button and tid in {r['task'] for r in goal_held_rows()}:
@@ -445,7 +453,7 @@ def answer(tid: str, text: str, button: bool = False, note: str = '') -> dict:  
         said = asks.answer_goal_held(tid, text)
         merged = text.strip().casefold() == 'merge'
         return {'ok': True, 'code': 0, 'out': said, 'said': said, 'argv': [], **({'gone': tid} if merged else {})}
-    return _answer_goal_plain(tid, text, button, note)
+    return _answer_goal_plain(tid, text, button, note, keys)
 
 
 ACTIONS['answer'] = answer
@@ -492,7 +500,26 @@ def needs_rows(waiting, now: dt.datetime) -> tuple[list[dict], list[dict]]:  # n
     except Exception:  # noqa: BLE001 - no notes: nothing held
         extra = []
     have = {n['id'] for n in needs}
-    return needs + [r for r in extra if r['id'] not in have], concepts
+    needs = needs + [r for r in extra if r['id'] not in have]
+    return needs_in_order(needs, {w[1]: w[7] for w in waiting if len(w) > 7 and w[7]}), concepts
+
+
+def needs_in_order(needs: list[dict], stamps: dict[str, str]) -> list[dict]:
+    """B1068: the page's Needs you rows (plan, goal-held and edits-held ones together) in `[run] needs_order`, as
+    `needs` and status list them. An item with no `(asked …)` stamp takes its ask file's time, so an old plan ask
+    with an ask file does not sit below every stamped one."""
+    import datetime as dt
+    from agent_runner import asks
+    stamps = dict(stamps)
+    for n in needs:
+        if not stamps.get(n['id']):
+            try:
+                t = (asks.C.notes('asks') / f"{n['id']}.json").stat().st_mtime
+                stamps[n['id']] = dt.datetime.fromtimestamp(t).strftime('%Y-%m-%d %H:%M')
+            except Exception:  # noqa: BLE001 - no ask file: unstamped
+                pass
+    rows = [(n.get('label'), n['id'], n) for n in needs]
+    return [r[2] for r in P.in_order(rows, stamps, P.needs_cfg()['order'])]
 
 
 # --- B1041: only a published options page gets the options-page button; a plain web link stays a plain link ----------

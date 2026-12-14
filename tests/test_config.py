@@ -476,6 +476,21 @@ def test_journal_default_f644(tmp: Path) -> None:
     eq(CF.Config(repo).journal, None, 'journal = "" turns it off')
 
 
+def test_journal_in_external_plan_t97(tmp: Path) -> None:
+    """T97: with an external plan a relative journal is the plan clone's and ~ is expanded; the brief prints it there."""
+    repo = project(tmp)
+    clone = tmp / 'clone'
+    (repo / 'runner.local.toml').write_text(f'[plan]\nrepo = "{(tmp / "plan.git").as_posix()}"\ndir = "{clone.as_posix()}"\njournal = "journal"\n',
+                                           encoding='utf-8')
+    c = CF.Config(repo)
+    eq(c.journal, clone / 'journal', 'relative to the plan clone')
+    (repo / 'journal').mkdir()
+    eq(CF.Config(repo).journal, repo / 'journal', 'a journal only the code repo has stays there')
+    (repo / 'runner.local.toml').write_text(f'[plan]\nrepo = "{(tmp / "plan.git").as_posix()}"\ndir = "{clone.as_posix()}"\njournal = "~/j"\n',
+                                           encoding='utf-8')
+    eq(CF.Config(repo).journal, Path('~/j').expanduser(), '~ expanded')
+
+
 def test_kept_git_answers_f653(tmp: Path) -> None:
     """F653: the top folder and main checkout are kept on disk, so a new run asks git nothing for them."""
     repo = project(tmp)
@@ -506,7 +521,19 @@ def test_modes_f665(tmp: Path) -> None:
         return CF.Config(repo)
     c = mode('[run]\ntest_since = "x {base}"\n')
     eq((c.run['mode'], c.run['review_min_lines'], c.run['test_since'], c.run['approve'], c.sizes),
-       ('careful', 50, 'x {base}', False, {}), 'careful: the defaults')
+       ('normal', 50, 'x {base}', False, {}), 'F754 normal is the default')
+    c = mode('[run]\ntest = "make test"\n')
+    eq((c.run['mode'], c.run['done_test'], c.run['test'], c.run['test_since'], c.run['review_min_lines'], c.sizes),
+       ('normal', 'true', 'make test', '', 50, {}), 'F754 normal: done runs no tests, every merge runs the whole test')
+    c = mode('[run]\nmode = "careful"\ntest = "make test"\naffected_tests = "t {files}"\n')
+    eq((c.run['mode'], c.run['done_test'], c.run['affected_tests'], c.run['review_min_lines'], c.run['approve']),
+       ('careful', '', 't {files}', 50, False), 'F754 careful set by hand stays careful: done runs the task\'s tests')
+    c = mode('[run]\nmode = "rapid"\ntest_since = "x {base}"\n')
+    eq((c.run['done_test'], c.run['test_since'], c.run['review_min_lines'], c.sizes),
+       ('true', 'x {base}', 200, {'simple': 'sonnet'}), 'F754 rapid: as normal, a merge runs test_since')
+    c = mode('[run]\nmode = "production"\naffected_tests = "t {files}"\ntest_since = ""\n')
+    eq((c.run['done_test'], c.run['test_since'], c.run['review_min_lines'], c.run['approve']),
+       ('', '', 0, True), 'F754 production: as careful, every change reviewed, test_since off, approve on')
     c = mode('[run]\nmode = "rapid"\n')
     eq((c.run['review_min_lines'], c.sizes, c.run['approve']), (200, {'simple': 'sonnet'}, False), 'rapid')
     c = mode('[run]\nmode = "production"\ntest_since = "x {base}"\n')
@@ -520,8 +547,16 @@ def test_modes_f665(tmp: Path) -> None:
     eq((c.run['approve'], c.run['review_min_lines']), (False, 0), 'production: approve set by hand wins')
     c = mode('[run]\nmode = "rapid"\n[models]\nsizes = { complex = "opus" }\n')
     eq(c.sizes, {'simple': 'sonnet', 'complex': 'opus'}, 'rapid fills in only the size not set')
+    c = mode('[run]\nmode = "rapid"\ntest = "make test"\n')
+    eq((c.run['done_test'], c.run['test']), ('true', 'make test'), 'F743 rapid: done runs no tests; the merge gate stays')
+    c = mode('[run]\nmode = "rapid"\ndone_test = "make quick"\n')
+    eq(c.run['done_test'], 'make quick', 'F743 rapid: done_test set by hand wins')
+    c = mode('[run]\nmode = "rapid"\naffected_tests = "t {files}"\n')
+    eq((c.run['done_test'], c.run['affected_tests']), ('', 't {files}'), 'F743 rapid: affected_tests set by hand wins')
+    c = mode('[run]\nmode = "careful"\n')
+    eq(c.run['done_test'], '', 'F743 careful: done runs the gate')
     c = mode('[run]\nmode = "fast"\n')
-    eq(c.run['mode'], 'careful', 'an unknown (or pre-0.32 old) mode is ignored')
+    eq(c.run['mode'], 'normal', 'an unknown (or pre-0.32 old) mode is ignored')
     check(any('[run] mode' in w for w in c.warnings), 'and the run log says so', c.warnings)
 
 
@@ -537,5 +572,5 @@ if __name__ == '__main__':
     raise SystemExit(report([in_tmp(f) for f in (test_one_key, test_line_ends, test_waits_for_a_merge, test_refused, test_push_fails,
                                                  test_device_over_it, test_other_files, test_external_plan, test_trusted_networks,
                                                  test_releases_f193, test_wrong_agent_b764b, test_global_provider_f443, test_sizes_f470,
-                                                 test_two_projects_f545, test_device_file_f574, test_journal_default_f644,
+                                                 test_two_projects_f545, test_device_file_f574, test_journal_default_f644, test_journal_in_external_plan_t97,
                                                  test_kept_git_answers_f653, test_modes_f665)]))

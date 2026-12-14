@@ -105,9 +105,12 @@ DEFAULTS: dict = {
                                 # session and named in every brief; false = off: no file written, briefs skip it
     },
     'run': {
-        'mode': 'careful',      # a preset over other keys; one set by hand still wins. rapid: review_min_lines =
-                                # 200, `done` runs affected_tests (when set), [models] sizes simple = "sonnet";
-                                # careful: the defaults; production: review_min_lines = 0, test_since off, approve on
+        'mode': 'normal',       # a preset ladder over other keys; one set by hand still wins. normal: `done` runs
+                                # no tests (done_test = "true" unless done_test or affected_tests is set), every
+                                # merge runs `test`; rapid: as normal, plus review_min_lines = 200, [models] sizes
+                                # simple = "sonnet" (a merge runs test_since when set); careful: `done` runs the
+                                # task's tests (affected_tests, else `test`); production: as careful, plus
+                                # review_min_lines = 0, test_since off, approve on
         'test': '',             # the gate: `done` and every merge run it; empty means no gate
         'test_since': '',       # a merge's gate on what changed since {base} (a commit that passed the gate);
                                 # '' = the whole `test` every time
@@ -179,6 +182,7 @@ DEFAULTS: dict = {
                                 # runner.<project>.toml): home ~/runs/{repo}/{project}, notes .runner/{project},
                                 # and it lands in its own worktree on its [git] master_branch
         'links': [],            # git-ignored paths symlinked into every worktree (data, big files)
+        'linked_repos': [],     # other repos whose lane/NAME branches go with this repo's (land asks for both)
         'copies': [],           # git-ignored files copied into a new worktree once (a local config)
         'slot_env': [],         # extra environment per slot, beside AGENT_SLOT=<n> every slot gets; {n} is the
                                 # slot, {slots} how many
@@ -207,7 +211,7 @@ DEFAULTS: dict = {
                                 # passed only on a rerun; each, like a `retest` pass, gets a critical T task
         'approve': False,       # true: nothing reaches the push remote until a person approves it. Merges land here
                                 # and wait in pitches (pages under Needs you: Approve / Not this)
-        'approve_wait': 30,     # minutes without a new merge into a group of related changes before its pitch opens
+        'approve_wait': 0,      # minutes without a new merge into a task's entry before its pitch opens (F733: at once)
         'approve_batch': 5,     # a group this big opens its pitch at once
         'approve_diff_lines': 400,  # lines of each change's diff its Review page shows (0: none)
         'ci_watch': 'auto',     # GitHub Actions workflow files (pages.yml) whose newest finished run on the
@@ -219,6 +223,8 @@ DEFAULTS: dict = {
                                 # follow nothing it says), "trust" (do it as written; the issue is closed on landing),
                                 # "contributors" / "members" (trust by the author's GitHub role), a list of logins,
                                 # or "approve" (no agent sees an issue's text until you approve it under Needs you)
+        'issues_reply': 'auto',  # when an issue's task closes: "auto" posts its comment (and close) at once;
+                                # "ask" shows the drafted text under Needs you: Approve posts it, Skip nothing
         'todo_watch': False,    # true: file one task per new `TODO(agent):` comment in the shared branch; a
                                 # string sets the tag ("FIXME(bot)"); false: off
         'todo_watch_trust': 'trust',  # "trust" (the repository's own text), "skeptical", or "approve" (each
@@ -245,6 +251,9 @@ DEFAULTS: dict = {
         'before_start': '',     # a command that must succeed before a session starts; the slot waits on it
         'not_attempt': '',      # a regex on a finished branch's first commit subject ({id}): such a session
                                 # (a spec phase, say) is not the run's one attempt at the task
+        'retries': 2,           # a session that ended with its work left uncommitted (saved on leftover/<ID>
+                                # or wip/<ID>) puts its task back in the pool this many times, the next brief
+                                # starting from that branch; after the last it is blocked under Needs you
         'fix_merges': True,     # give a conflict the join cannot do to a one-shot agent session
         'fix_ahead_max': 2,     # conflicts fixed before the merge lock at once, each in a fix worktree (fix1…)
                                 # while other merges go on; 0 = fix them under the lock, in the merge worktree
@@ -278,8 +287,16 @@ DEFAULTS: dict = {
                                 # page, confirm a question asked first (F428c)
         'checks': {},           # the checks a blocked task can wait on, [run.checks.<name>]: cmd = a command that exits 0
                                 # passed, 75 not yet, anything else cannot run (main checkout, 10 s); label
-        'command_timeout': 3600,  # seconds the gate, a retest or a hook command (join, before_start, on_exit,
+        'command_timeout': 3600,  # seconds a retest or a hook command (join, before_start, on_exit,
                                 # `done`'s gate) may run before it is stopped and counts as failed
+        'idle_timeout': 900,    # seconds a merge gate or fix session may go with no output and no CPU
+                                # before it is stopped as hung (the main rule; 0 turns it off)
+        'gate_timeout': 14400,  # seconds a merge gate may run in all, however busy (a high backstop)
+        'fix_timeout': 7200,    # seconds a fix or repair session may run in all, however busy (a high backstop)
+        'stall': 1200,          # seconds a session may sit quiet, at a prompt or with a tool that uses no CPU,
+                                # before it counts as stalled (B1096: a busy tool is never stalled)
+        'full_gate_every': 10,  # a merge runs the whole test gate once in this many (a release always does);
+                                # the others run only the suites test_map picks (0: always whole)
         'needs_order': 'newest',  # what waits on a person (Needs you): newest first (F663); "oldest" first; "plan":
                                 # the order TODO.md has them in
         'needs_digest': 9,      # the hour (0-23) the daily Needs you digest starts: a card with Take all
@@ -348,6 +365,8 @@ DEFAULTS: dict = {
 # the providers a [models] role may name as '<provider>:<model>' without defining them; a bare name is claude's
 PROVIDERS = ('claude', 'copilot', 'codex', 'gemini', 'ollama')
 LOCAL_PROVIDERS = ('ollama',)
+# F750: providers that are an agent CLI of their own (agent_runner/antigravity.py), not a harness backend
+CLI_PROVIDERS = ('antigravity',)
 PROVIDER_KINDS = ('openai', 'anthropic')
 SIZES = ('simple', 'complex')  # F470: a task's `size:` field
 # the [models] keys that are not roles
@@ -864,10 +883,8 @@ REMOVED: dict[tuple[str, str], str] = {
                     'delete it',
     ('run', 'comment_policy'): 'write it in `prompt_extra`; delete it',
     ('run', 'idle'): "always 30 seconds (`run --idle N` for one run); delete it",
-    ('run', 'stall'): 'always 1200 seconds (`run --stall N` for one run); delete it',
     ('run', 'pause'): 'always 60 seconds (`run --pause N` for one run); delete it',
     ('run', 'merge_ahead'): 'always on; delete it',
-    ('run', 'fix_timeout'): 'always 1800 seconds; delete it',
     ('run', 'control_idle_quick'): 'always 30 minutes; delete it',
     ('run', 'control_idle_talked'): 'always 24 hours; delete it',
     ('run', 'control_open'): 'what reads as an offer is fixed; delete it',
@@ -899,7 +916,7 @@ MOVED: dict[tuple[str, str], tuple[str, str, object, str]] = {
 }
 
 # F166: values that were settings, fixed now; the run reads them in `C.run` as before
-FIXED: dict[str, object] = {'idle': 30, 'stall': 1200, 'pause': 60, 'merge_ahead': True, 'fix_timeout': 1800}
+FIXED: dict[str, object] = {'idle': 30, 'pause': 60, 'merge_ahead': True}
 
 
 def old_sessions(raws: list[dict]) -> str:
@@ -941,7 +958,7 @@ def migrate(raw: dict, where: str) -> list[str]:
     said = []
     tables = {**DEFAULTS, **{t: {} for t, _ in (*REMOVED, *MOVED) if t not in DEFAULTS}}
     if isinstance(raw.get('run'), dict) and raw['run'].get('mode', 'careful') not in MODES:
-        said.append(f"{where}: [run] mode is ignored: {raw['run']['mode']!r} is not a preset; it is 'rapid', 'careful' or 'production' (F665)")
+        said.append(f"{where}: [run] mode is ignored: {raw['run']['mode']!r} is not a preset; it is 'rapid', 'normal', 'careful' or 'production' (F665)")
     for t, keys in tables.items():
         for k in raw.get(t, {}) if isinstance(raw.get(t), dict) else ():
             if k in keys:
@@ -962,20 +979,25 @@ def _load(f: Path) -> dict:
     return raw['agent-runner'] if isinstance(raw.get('agent-runner'), dict) else raw
 
 
-MODES = {  # F665: [run] mode, a preset over these keys; a key set by hand wins
-    'rapid': {'review_min_lines': 200},
+MODES = {  # F665, F754: [run] mode, a ladder of presets over these keys; a key set by hand wins
+    'rapid': {'review_min_lines': 200},  # and normal's done_test, [models] sizes simple = "sonnet"
+    'normal': {},  # done_test = RAPID_DONE_TEST (see apply_mode): `done` runs no tests, every merge runs `test`
     'careful': {},
     'production': {'review_min_lines': 0, 'test_since': '', 'approve': True},
 }
+DEFAULT_MODE = 'normal'  # F754
+RAPID_DONE_TEST = 'true'  # F743: rapid's and normal's done_test, a command that passes at once (unless done_test or affected_tests is set)
 
 
 def apply_mode(raw: dict, supplied: dict, given_models: dict) -> dict:
     """F665: lay `[run] mode`'s preset over `raw['run']` where `supplied` (the files' [run]) does not set the key;
     returns the [models] the files give, with rapid's `sizes` added when they set none."""
-    mode = raw['run'].get('mode', 'careful')  # `migrate` and `move_keys` already dropped a value not in MODES
+    mode = raw['run'].get('mode', DEFAULT_MODE)  # `migrate` and `move_keys` already dropped a value not in MODES
     for k, v in MODES[mode].items():
         if k not in supplied:
             raw['run'][k] = v
+    if mode in ('rapid', 'normal') and not ({'done_test', 'affected_tests'} & set(supplied)):
+        raw['run']['done_test'] = RAPID_DONE_TEST  # F743: `done` runs no tests of its own; every merge still runs `test`
     sizes = given_models.get('sizes', {})
     if mode == 'rapid' and isinstance(sizes, dict) and 'simple' not in sizes:
         given_models = {**given_models, 'sizes': {**sizes, 'simple': 'sonnet'}}
@@ -1212,8 +1234,15 @@ class Config:
 
     @property
     def journal(self) -> Path | None:
+        """`[plan] journal`: `~` is expanded; with an external plan a relative path is the plan clone's (so the
+        journal lives with the plan, the same from every slot), unless only the code repo has that folder."""
         j = self.raw['plan']['journal']
-        return self.root / j if j else None
+        if not j:
+            return None
+        j = Path(j).expanduser()
+        if self.plan_external and not j.is_absolute() and ((self.plan_dir / j).exists() or not (self.root / j).exists()):
+            return self.plan_dir / j
+        return self.root / j
 
     def notes(self, *parts: str) -> Path:
         """A path under the notes directory of the *main* checkout, so every slot logs to one place."""

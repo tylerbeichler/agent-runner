@@ -16,6 +16,9 @@ from agent_runner import config_settings as CFS
 
 os.environ.pop('AGENT_RUNNER_HOME', None)  # it wins over [run] home, which is a folder of this test's own below
 top = Path(tempfile.mkdtemp(prefix='agent-runner-checks-')).resolve()
+# B1115: a reset of [run] home falls back to the default, ~/runs/{repo}: a real folder of this machine's (another
+# suite's leftover ~/runs/proj/s1 failed the reset), so the default lives in this test's own folder too
+CF.DEFAULTS['run']['home'] = (top / 'default-runs').as_posix() + '/{repo}'
 repo, far = top / 'proj', top / 'far'
 repo.mkdir()
 git(repo, 'init', '-q')
@@ -67,7 +70,7 @@ VALUES: dict = {
     'run.build': 'true && true', 'run.docs_check': 'X=1 true', 'run.before_start': 'true', 'run.on_exit': 'true', 'run.slot_clean': 'true',
     'run.command': 'sh', 'run.tools': {'phone': {'check': 'true', 'label': 'a'}}, 'run.checks': {'vm': {'cmd': 'true'}},
     'run.join': {'*.log': 'cat {ours} {theirs}'}, 'plan.brief_extra': 'echo {id}', 'plan.outline': 'echo {file}',
-    'run.home': str(top / 'runs2'), 'run.project': 'p', 'run.links': ['data'], 'run.copies': ['a.cfg'], 'run.slot_env': ['PORT=80{n}'], 'run.pass_env': ['HOME'],
+    'run.home': str(top / 'runs2'), 'run.project': 'p', 'run.links': ['data'], 'run.linked_repos': ['~/other'], 'run.copies': ['a.cfg'], 'run.slot_env': ['PORT=80{n}'], 'run.pass_env': ['HOME'],
     'run.shared_files': ['a.py'], 'run.joinable': ['*.log'], 'git.master_branch': 'main', 'git.push': False,
     'plan.dir': str(top / 'plan2'), 'plan.repo': str(planrepo), 'plan.journal': 'journal', 'plan.journal_layout': 'id',
     'run.untested': ['*.md', '!a.md'], 'run.docs_files': ['*.md'], 'run.findings': ['research/**'],

@@ -102,6 +102,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument('id', metavar='ID')
     ap.add_argument('message', metavar='MSG', help='the commit message')
     ap.add_argument('--blocked', metavar='WHY', help='mark it [~] instead of done: why, and what unblocks it')
+    ap.add_argument('--device', metavar='WHERE', default=None,
+                    help="F724: with --blocked: the device or place, written as the ask file's where")
+    ap.add_argument('--step', metavar='STEP', action='append', default=[],
+                    help="F724: with --blocked, repeatable: one step for the person, written as the ask file's steps")
     ap.add_argument('--after', metavar='IDS', default=None,
                     help='with --blocked: the tasks it waits on, comma-separated (default: read off WHY)')
     ap.add_argument('--until', metavar='CHECKS', default=None,
@@ -127,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument('--filed', metavar='IDS', default=None, help='F674: follow-up tasks you filed, comma-separated')
     ap.add_argument('--next', metavar='IDEA', default=None, help='F674: the next idea to try')
     ap.add_argument('--did', metavar='LINE', default=None, help='F674: one line of what was done')
-    ap.add_argument('--reproduced', metavar='YES|NO', default=None, help='F674: a bug (B) task: was the bug shown failing')
+    ap.add_argument('--reproduced', metavar='YES|NO|OBVIOUS', default=None, help='F674/F776: a bug (B) task, required: was the bug shown failing before the fix (obvious: a plain code fix)')
     ap.add_argument('--named', metavar='ANSWERS',
                     help='answers the removal check\'s list of what still names what this diff removes, e.g. '
                          '"1 filed B12; 2-3 kept because <why>"')
@@ -156,6 +160,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f'{PROG}: --ready goes with a task that ticks, not with --blocked or a concept page, which ask the '
               f'person already. Nothing ticked.', file=sys.stderr)
         return 2
+    if (a.device or a.step) and not a.blocked:
+        print(f'{PROG}: --device and --step go with --blocked', file=sys.stderr)
+        return 2
+    if a.blocked:
+        asks.write_flags(a.id, a.device, a.step, c)  # F724: before the line's check, which reads the ask file
     if why := asks.line_refusal(a.id, a.blocked, a.after, a.until, c, PROG):  # B795
         print(why, file=sys.stderr)
         return 2

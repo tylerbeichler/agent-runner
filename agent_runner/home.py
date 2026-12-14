@@ -65,7 +65,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from agent_runner import devices, home_screen, passkeys, trust
+from agent_runner import devices, home_screen, passkey, passkeys, trust
 from agent_runner.session_frame import send_app, tunnel
 from agent_runner.whole_write import one_change, write_whole
 
@@ -116,6 +116,8 @@ def load_registry() -> dict:
             'snoozed': {str(k): float(t) for k, t in (data.get('snoozed') or {}).items()  # F700: key -> until
                         if isinstance(t, (int, float)) and not isinstance(t, bool)}
             if isinstance(data.get('snoozed'), dict) else {},
+            'restart': {str(k): str(v) for k, v in (data.get('restart') or {}).items()}  # F728: path -> policy
+            if isinstance(data.get('restart'), dict) else {},
             'https': data.get('https') is True,  # F671: `home install` sets up Tailscale Serve only when on
             'tailscale': data.get('tailscale') is not False}  # F95: look for Homes on the tailnet too
 
@@ -610,7 +612,7 @@ class HomeHandler(BaseHTTPRequestHandler):
         self.keyless = not key and trust.lets_in(load_registry()['trusted_networks'] + self.project_trusted(),
                                                  self.command, self.client_address[0], self.headers)
         self.signed_in = None  # F525b: a device signed in by its passkey, when no key or trusted network let it in
-        if not (key or self.keyless):
+        if not (key or self.keyless) and passkey.PASSKEYS_ON:  # F729a: off, no passkey cookie signs in
             self.signed_in = self.server.passkeys.device(passkeys.cookie_of(self.headers.get('Cookie')))
         return key or self.keyless or bool(self.signed_in)
 
@@ -721,12 +723,13 @@ class HomeHandler(BaseHTTPRequestHandler):
     def extras(self, rows: list[dict]) -> dict:
         """F699: the week's usage, the 'Pause all at 90%' switch and the pins for All projects; with the switch on and
         the week at 90%, every run up is paused once that week."""
-        from agent_runner import home_extras as X
+        from agent_runner import home_extras as X, home_boot
         reg, use = load_registry(), X.week_usage()
         X.pause_all_check(rows, use, lambda root, name: self.server.act(root, name, ''), load_registry,
                           lambda r: change_registry(lambda g: g.update(paused_week=r['paused_week'])))
         return {'usage': use, 'pause_all_at': reg['pause_all_at'], 'pause_at': X.PAUSE_AT, 'pinned': reg['pinned'],
-                'snoozed': X.snoozed_now(reg, time.time())}  # F700
+                'snoozed': X.snoozed_now(reg, time.time()),  # F700
+                'restart': {k: home_boot.policy_of(reg, p) for k, p in keys(projects(reg)).items()}}  # F728
 
     def send(self, code: int, body: bytes | str | dict, ctype: str = 'application/json; charset=utf-8') -> None:
         if isinstance(body, dict):
@@ -754,7 +757,7 @@ class HomeHandler(BaseHTTPRequestHandler):
             return self.pick(m[1])
         if self.embed_route(method, path):  # F631: a site's Add task button, before the token check
             return
-        if self.passkey_route(method, path):  # F525b
+        if passkey.PASSKEYS_ON and self.passkey_route(method, path):  # F525b; F729a: off
             return
         if not self.allowed():
             return self.send(403, {'ok': False, 'out': 'Runner Home needs its token: open the link '
@@ -788,8 +791,11 @@ class HomeHandler(BaseHTTPRequestHandler):
         if trusted_route(self, method, path):  # F693
             return
         if method == 'GET' and path == '/https-offer':  # F671
-            from agent_runner.https_offer import HOW_HOME, offer
-            return self.send(200, offer(load_registry()['port'], how=HOW_HOME))
+            from agent_runner.https_offer_actions import offer_actions  # B1047b: with its action
+            return self.send(200, offer_actions(load_registry()['port']))
+        if method == 'POST' and path == '/https-offer/on':  # B1047b: Turn on https
+            from agent_runner.https_offer_actions import turn_on
+            return self.send(200, turn_on(load_registry()['port']))
         if method == 'GET' and (png := home_screen.icon_at(path)):
             return self.send(200, png, 'image/png')
         if method == 'GET' and path in ('/', '/index.html'):
@@ -814,6 +820,19 @@ class HomeHandler(BaseHTTPRequestHandler):
                                    'page': PAGE_PRINT, 'restart_needed': self.server.restart_needed(),  # F149
                                    'claude_login': self.server.claude_login(),  # F126a
                                    **self.extras(rows)})  # F699
+        if method == 'POST' and path == '/restart-policy':  # F728
+            from agent_runner import home_boot
+            try:
+                req = json.loads(self.body() or b'{}')
+                root = self.server.project(str(req.get('project') or '')) if isinstance(req, dict) else None
+                if root is None:
+                    return self.send(404, {'ok': False, 'out': 'no such project'})
+                pol = str(req.get('policy') or '')
+                home_boot.set_policy({}, root, pol)  # refuses a policy it does not know
+            except ValueError as e:
+                return self.send(400, {'ok': False, 'out': f'bad request: {e}'})
+            change_registry(lambda reg: home_boot.set_policy(reg, root, pol))
+            return self.send(200, {'ok': True, 'out': 'saved'})
         if method == 'POST' and path in ('/pin', '/pause-at', '/snooze'):  # F699, F700
             from agent_runner import home_extras as X
             try:
@@ -1797,6 +1816,10 @@ def serve(port: int | None = None) -> int:
         return 1
     print(f'Runner Home: {" or ".join(shown(home_urls(srv.server_address[1])))}', flush=True)
     srv.vitals.start()  # F95: the day of samples builds up while Home runs, page open or not
+    from agent_runner import cmds, home_boot  # F728: each project's restart policy
+    threading.Thread(target=home_boot.start_on_boot, name='home-boot', daemon=True,
+                     args=(reg, projects(reg), cmds.run_info, lambda root, name: run_action(root, name)),
+                     kwargs={'log': lambda s: print(s, flush=True)}).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
