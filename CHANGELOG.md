@@ -4,6 +4,7 @@ Semantic versioning; what counts as breaking is in [docs/SETUP.md](docs/SETUP.md
 
 ## Unreleased
 
+- Fixed: T134 the stall check's real-time run found that MCP servers hide a hung tool; fix filed as B1145 (T134)
 - Added: a test that merge health's Needs you item reaches a [plan] repo through its publish, leaving the code checkout and plan clone clean (T133)
 - Added: a test checks the default stall limit end to end: a hung tool is said stalled at 21 min, its session ended at 61 min and its task blocked; a working tool is left alone (T132)
 - Fixed: merge health commits the BLOCKED marker of the question it files, so it no longer sits uncommitted in the main checkout, letting a slot start the task and then holding that task's merge (B1144)
