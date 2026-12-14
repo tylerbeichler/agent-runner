@@ -315,7 +315,23 @@ def file_item(found: list[dict], link: str, add=None, block=None, store=None) ->
     store(q.removeprefix('DECIDE: ').rsplit(' [', 1)[0],
           {f['option']: [f['task']] if f['task'] else [] for f in found[:11]}, f'merge-health-{tid}')
     block(tid, q, after=[])
+    if block is P.block:
+        _commit_plan(f'block {tid} (merge health)')
     return tid
+
+
+def _commit_plan(msg: str) -> None:
+    """B1144: commit the block as `plan block` does: left uncommitted in the main checkout, a slot starts the task
+    (HEAD still says [ ]) and the edit then holds that task's own merge."""
+    import sys
+    from agent_runner import plan as P
+    c = P.cfg()
+    if getattr(c, 'plan_external', False):
+        from agent_runner import plansync
+        if out := plansync.publish(c, msg):
+            print(out, file=sys.stderr)
+    else:
+        P._commit(Path(c.root), [Path(c.todo), Path(c.done)], msg)
 
 
 # --- the tick -----------------------------------------------------------------------------------------------------
