@@ -350,6 +350,42 @@ def test_stalled_output_growth():
     eq(isinstance(W.tree_out(os.getpid()), (int, type(None))), True, 'tree_out reads this process')
 
 
+def test_tree_out_skips_the_agent() -> None:
+    """T116: in a live session the agent CLI writes a few KB every 10 s while a hung tool runs, and counting it
+    kept a silent tool 'working' for ever. Real processes: this one's own writes do not count, a child's do."""
+    import subprocess
+    import time
+    if not os.path.exists('/proc/self/io'):
+        print('  (no /proc/<pid>/io here: tree_out reads None, the CPU check alone decides)')
+        return
+    quiet = subprocess.Popen(['sleep', '30'])
+    try:
+        before = W.tree_out(os.getpid())
+        with tempfile.TemporaryFile() as f:
+            f.write(b'x' * 200_000)
+        eq(W.tree_out(os.getpid()), before, "the watched process's own writes leave tree_out as it was")
+        cpu, end = W.tree_cpu(os.getpid()), time.process_time() + 0.6
+        while time.process_time() < end:
+            pass
+        eq(W.tree_cpu(os.getpid()), cpu, "the watched process's own CPU leaves tree_cpu as it was")
+    finally:
+        quiet.kill()
+        quiet.wait()
+    loud = subprocess.Popen([sys.executable, '-c', "import os,time\nfor _ in range(60): os.write(1, b'x' * 1000); time.sleep(0.05)"],
+                            stdout=subprocess.DEVNULL)
+    try:
+        start, grew = W.tree_out(os.getpid()) or 0, False
+        for _ in range(50):
+            if (W.tree_out(os.getpid()) or 0) > start:
+                grew = True
+                break
+            time.sleep(0.05)
+        eq(grew, True, "a child's writes grow tree_out")
+    finally:
+        loud.kill()
+        loud.wait()
+
+
 def test_latest_is_this_repo() -> None:
     """The update check reads the same repo the project's Homepage names (the fork), never a hard-coded other one."""
     import tomllib
@@ -359,5 +395,5 @@ def test_latest_is_this_repo() -> None:
 
 
 if __name__ == '__main__':
-    sys.exit(report([test_stalled_busy_tool, test_stalled_output_growth, test_by_file, test_breaking, test_claude_login, test_upgrade_at_start, test_windows_restart_hands_over,
+    sys.exit(report([test_stalled_busy_tool, test_stalled_output_growth, test_tree_out_skips_the_agent, test_by_file, test_breaking, test_claude_login, test_upgrade_at_start, test_windows_restart_hands_over,
                      test_windows_exe_upgrade, test_windows_tool_dir_upgrade, test_update_notice_once, test_latest_is_this_repo]))

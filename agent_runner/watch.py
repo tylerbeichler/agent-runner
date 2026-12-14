@@ -93,7 +93,8 @@ _cpu_seen: dict[str, float] = {}  # session id → its process tree's CPU second
 
 
 def tree_cpu(pid: int) -> float | None:
-    """CPU seconds `pid` and its descendants used so far (Linux /proc), or None where that cannot be read."""
+    """CPU seconds `pid`'s descendants used so far (Linux /proc), or None where that cannot be read.
+    `pid` itself is left out, as in tree_out (T116): the agent CLI's own redraws are not its tool working."""
     tick = os.sysconf('SC_CLK_TCK') if hasattr(os, 'sysconf') else 100
     total, todo, seen = 0.0, [int(pid)], set()
     try:
@@ -102,11 +103,12 @@ def tree_cpu(pid: int) -> float | None:
             if p in seen:
                 continue
             seen.add(p)
-            try:
-                f = open(f'/proc/{p}/stat').read().rsplit(')', 1)[1].split()
-            except FileNotFoundError:
-                continue
-            total += (int(f[11]) + int(f[12]) + int(f[13]) + int(f[14])) / tick
+            if p != int(pid):
+                try:
+                    f = open(f'/proc/{p}/stat').read().rsplit(')', 1)[1].split()
+                except FileNotFoundError:
+                    continue
+                total += (int(f[11]) + int(f[12]) + int(f[13]) + int(f[14])) / tick
             todo += plat.children(p)
     except (OSError, ValueError, IndexError):
         return None
@@ -117,8 +119,10 @@ _out_seen: dict[str, int] = {}  # session id → bytes its process tree had writ
 
 
 def tree_out(pid: int) -> int | None:
-    """Bytes `pid` and its descendants wrote so far (Linux /proc/<pid>/io wchar), or None where unreadable.
-    T100: a tool that waits on a remote build or a network fetch uses little CPU but its output still grows."""
+    """Bytes `pid`'s descendants wrote so far (Linux /proc/<pid>/io wchar), or None where unreadable.
+    T100: a tool that waits on a remote build or a network fetch uses little CPU but its output still grows.
+    `pid` itself is left out (T116): the agent CLI redraws its terminal while any tool runs, a few KB every
+    10 s, so counting it would make a hung, silent tool look like it is working."""
     total, todo, seen, read = 0, [int(pid)], set(), False
     try:
         while todo:
@@ -127,7 +131,7 @@ def tree_out(pid: int) -> int | None:
                 continue
             seen.add(p)
             try:
-                for line in open(f'/proc/{p}/io'):
+                for line in open(f'/proc/{p}/io') if p != int(pid) else ():
                     if line.startswith('wchar:'):
                         total += int(line.split()[1])
                         read = True

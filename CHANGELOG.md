@@ -4,6 +4,7 @@ Semantic versioning; what counts as breaking is in [docs/SETUP.md](docs/SETUP.md
 
 ## Unreleased
 
+- Fixed: the stall check flags a hung, silent tool again; the agent CLI's own screen redraws no longer count as its tool working (T116)
 - Changed: checked for tasks parked by the 2026-12-12 red-main gate failure; none are left to unblock (C104)
 - Changed: R34 notes that Goal G1's device check belongs to the scripture-memory project (R34)
 - Fixed: CI's "one line: Home's link" check on machines without ttyd (already fixed by B765; checked with ttyd hidden) (B1004)
