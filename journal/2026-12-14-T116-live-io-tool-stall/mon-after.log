@@ -1,0 +1,48 @@
+11:46:54 kids=0 cpu=29.56 out=None busy_ago=1797266815 why=None
+11:47:05 kids=1 cpu=30.02 out=391 busy_ago=1 why=None
+11:47:15 kids=1 cpu=30.22 out=391 busy_ago=11 why=None
+11:47:26 kids=1 cpu=30.41 out=391 busy_ago=22 why=None
+11:47:36 kids=1 cpu=30.52 out=391 busy_ago=32 why=None
+11:47:47 kids=1 cpu=30.64 out=391 busy_ago=43 why=None
+11:47:58 kids=1 cpu=30.78 out=391 busy_ago=53 why=None
+11:48:08 kids=1 cpu=31.11 out=391 busy_ago=64 why=None
+11:48:19 kids=1 cpu=31.33 out=391 busy_ago=75 why=None
+11:48:30 kids=1 cpu=31.51 out=391 busy_ago=85 why=None
+11:48:40 kids=1 cpu=31.64 out=391 busy_ago=96 why=None
+11:48:51 kids=1 cpu=31.85 out=391 busy_ago=107 why=None
+11:49:01 kids=1 cpu=31.99 out=391 busy_ago=117 why=None
+11:49:12 kids=1 cpu=32.14 out=391 busy_ago=128 why=no transcript activity for 2 min, its tool used no CPU for 2 min
+11:49:23 kids=1 cpu=32.28 out=391 busy_ago=138 why=no transcript activity for 2 min, its tool used no CPU for 2 min
+11:49:33 kids=1 cpu=32.42 out=391 busy_ago=149 why=no transcript activity for 2 min, its tool used no CPU for 2 min
+11:49:44 kids=1 cpu=32.57 out=391 busy_ago=159 why=no transcript activity for 2 min, its tool used no CPU for 2 min
+11:49:54 kids=1 cpu=32.7 out=391 busy_ago=170 why=no transcript activity for 2 min, its tool used no CPU for 2 min
+11:50:05 kids=1 cpu=32.89 out=391 busy_ago=180 why=no transcript activity for 3 min, its tool used no CPU for 2 min
+11:50:15 kids=0 cpu=33.07 out=None busy_ago=191 why=no transcript activity for 3 min at a prompt
+11:50:25 kids=1 cpu=33.34 out=825 busy_ago=0 why=None
+11:50:36 kids=1 cpu=33.56 out=1211 busy_ago=0 why=None
+11:50:46 kids=1 cpu=33.67 out=1601 busy_ago=0 why=None
+11:50:57 kids=1 cpu=33.77 out=1991 busy_ago=0 why=None
+11:51:07 kids=1 cpu=33.88 out=2381 busy_ago=0 why=None
+11:51:18 kids=1 cpu=33.98 out=2771 busy_ago=0 why=None
+11:51:28 kids=1 cpu=34.11 out=3239 busy_ago=0 why=None
+11:51:38 kids=1 cpu=34.36 out=3629 busy_ago=0 why=None
+11:51:49 kids=1 cpu=34.54 out=4019 busy_ago=0 why=None
+11:51:59 kids=1 cpu=34.67 out=4409 busy_ago=0 why=None
+11:52:10 kids=1 cpu=34.79 out=4799 busy_ago=0 why=None
+11:52:20 kids=1 cpu=34.97 out=5189 busy_ago=0 why=None
+11:52:31 kids=1 cpu=35.1 out=5579 busy_ago=0 why=None
+11:52:41 kids=1 cpu=35.22 out=5969 busy_ago=0 why=None
+11:52:52 kids=1 cpu=35.33 out=6359 busy_ago=0 why=None
+11:53:02 kids=1 cpu=35.46 out=6749 busy_ago=0 why=None
+11:53:12 kids=1 cpu=35.55 out=7217 busy_ago=0 why=None
+11:53:23 kids=1 cpu=35.75 out=7607 busy_ago=0 why=None
+11:53:33 kids=1 cpu=35.93 out=7997 busy_ago=0 why=None
+11:53:44 kids=1 cpu=36.06 out=8390 busy_ago=0 why=None
+11:53:54 kids=1 cpu=36.17 out=8785 busy_ago=0 why=None
+11:54:05 kids=1 cpu=36.3 out=9180 busy_ago=0 why=None
+11:54:15 kids=1 cpu=36.42 out=9575 busy_ago=0 why=None
+11:54:25 kids=0 cpu=36.94 out=None busy_ago=11 why=None
+11:54:36 kids=0 cpu=37.22 out=None busy_ago=21 why=None
+11:54:46 kids=0 cpu=38.12 out=None busy_ago=31 why=None
+11:54:56 kids=0 cpu=39.02 out=None busy_ago=41 why=None
+11:55:06 kids=0 cpu=0.0 out=None busy_ago=51 why=None

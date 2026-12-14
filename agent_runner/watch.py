@@ -117,8 +117,10 @@ _out_seen: dict[str, int] = {}  # session id → bytes its process tree had writ
 
 
 def tree_out(pid: int) -> int | None:
-    """Bytes `pid` and its descendants wrote so far (Linux /proc/<pid>/io wchar), or None where unreadable.
-    T100: a tool that waits on a remote build or a network fetch uses little CPU but its output still grows."""
+    """Bytes `pid`'s descendants wrote so far (Linux /proc/<pid>/io wchar), or None where unreadable.
+    T100: a tool that waits on a remote build or a network fetch uses little CPU but its output still grows.
+    `pid` itself is left out (T116): the agent CLI redraws its terminal while any tool runs, a few KB every
+    10 s, so counting it would make a hung, silent tool look like it is working."""
     total, todo, seen, read = 0, [int(pid)], set(), False
     try:
         while todo:
@@ -127,7 +129,7 @@ def tree_out(pid: int) -> int | None:
                 continue
             seen.add(p)
             try:
-                for line in open(f'/proc/{p}/io'):
+                for line in open(f'/proc/{p}/io') if p != int(pid) else ():
                     if line.startswith('wchar:'):
                         total += int(line.split()[1])
                         read = True
