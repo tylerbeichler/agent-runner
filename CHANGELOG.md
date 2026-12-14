@@ -4,6 +4,8 @@ Semantic versioning; what counts as breaking is in [docs/SETUP.md](docs/SETUP.md
 
 ## Unreleased
 
+## 0.128.1 (2026-12-14)
+
 - Fixed: the stall check now flags a hung tool in sessions with MCP servers, and no longer flags a tool that burns a little CPU each look (B1145)
 - Fixed: T134 the stall check's real-time run found that MCP servers hide a hung tool; fix filed as B1145 (T134)
 - Added: a test that merge health's Needs you item reaches a [plan] repo through its publish, leaving the code checkout and plan clone clean (T133)
