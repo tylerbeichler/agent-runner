@@ -4,6 +4,7 @@ Semantic versioning; what counts as breaking is in [docs/SETUP.md](docs/SETUP.md
 
 ## Unreleased
 
+- Changed: T130 B1139's skipped check (leftover branches dropped on origin) cannot run: B1139 was dropped and never landed (T130)
 - Fixed: the stall check flags a hung, silent tool again; the agent CLI's own screen redraws no longer count as its tool working (T116)
 - Changed: checked for tasks parked by the 2026-12-12 red-main gate failure; none are left to unblock (C104)
 - Changed: R34 notes that Goal G1's device check belongs to the scripture-memory project (R34)
