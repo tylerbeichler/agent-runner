@@ -130,6 +130,7 @@ def run() -> None:
     check('file: the stored question is the shown one without its bracket', blocked[0][1].startswith('DECIDE: ' + stored['q']))
 
     file_commits()
+    file_publishes()
 
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / 'repos' / 'p1' / '.runner').mkdir(parents=True)
@@ -170,6 +171,50 @@ def file_commits() -> None:
         eq('file (git): the main checkout is clean after the item is filed', g('status', '--porcelain').stdout, '')
         head = g('show', 'HEAD:plan/TODO.md').stdout
         check('file (git): the item is [~] BLOCKED in HEAD', f'- [~] **{tid}**' in head and 'BLOCKED: DECIDE:' in head, head)
+
+
+def file_publishes() -> None:
+    """T133: with a `[plan] repo` the block goes out through plansync.publish: the plan repo has it, the code
+    checkout and the plan clone are left clean."""
+    import contextlib
+    import io
+    import os
+    import subprocess
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        g = lambda cwd, *a: subprocess.run(['git', *a], cwd=cwd, capture_output=True, text=True).stdout
+        seed, code, clone = tmp / 'seed', tmp / 'code', tmp / 'clone'
+        for p in (seed, code):
+            p.mkdir()
+            g(p, 'init', '-q', '-b', 'main')
+            g(p, 'config', 'user.email', 't@t')
+            g(p, 'config', 'user.name', 't')
+        (seed / 'TODO.md').write_text('# TODO\n\n- [ ] **F1** first | files: a.py\n', encoding='utf-8')
+        (seed / 'DONE.md').write_text('# Done\n', encoding='utf-8')
+        g(seed, 'add', '-A')
+        g(seed, 'commit', '-qm', 'plan')
+        g(tmp, 'clone', '-q', '--bare', str(seed), 'plan.git')
+        (code / 'a.py').write_text('# a\n')
+        (code / '.gitignore').write_text('.runner/\n')
+        (code / 'runner.toml').write_text(f'[plan]\nrepo = "{(tmp / "plan.git").as_posix()}"\n'
+                                          f'dir = "{clone.as_posix()}"\n\n[git]\npush = ""\n', encoding='utf-8')
+        g(code, 'add', '-A')
+        g(code, 'commit', '-qm', 'start')
+        cwd = os.getcwd()
+        os.chdir(code)
+        err = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                tid = MH.file_item([{'run': 'a', 'option': 'Raise gates_max to 3 on a', 'task': None}], 'L',
+                                   store=lambda q, opts, name: None)
+        finally:
+            os.chdir(cwd)
+        check('file (plan repo): a task was filed', bool(tid), err.getvalue())
+        eq('file (plan repo): the code checkout is clean', g(code, 'status', '--porcelain'), '')
+        eq('file (plan repo): the plan clone is clean', g(clone, 'status', '--porcelain'), '')
+        remote = g(tmp / 'plan.git', 'show', 'main:TODO.md')
+        check('file (plan repo): the item is [~] BLOCKED on the plan repo',
+              f'- [~] **{tid}**' in remote and 'BLOCKED: DECIDE:' in remote, remote + err.getvalue())
 
 
 sys.exit(report([run]))
