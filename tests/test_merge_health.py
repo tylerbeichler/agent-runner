@@ -129,12 +129,47 @@ def run() -> None:
        {'Raise gates_max to 3 on a': [['C', 'x', '--files', 'runner.toml']], 'Start the run on a again': []})
     check('file: the stored question is the shown one without its bracket', blocked[0][1].startswith('DECIDE: ' + stored['q']))
 
+    file_commits()
+
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / 'repos' / 'p1' / '.runner').mkdir(parents=True)
         (Path(d) / 'repos' / 'p1' / '.runner' / 'run.log').write_text(HEALTHY)
         eq('local logs: found under ~/repos', list(MH.local_logs(Path(d))), ['p1'])
     got = MH.remote_logs('h', ['/r/a', '/r/b'], lambda h, s: '@@@ /r/a\n=== x\n@@@ /r/b\n')
     eq('remote logs: split by marker, empty ones left out', got, {'/r/a': '=== x'})
+
+
+def file_commits() -> None:
+    """B1144: the filed item is blocked in git, not only in the working copy: an uncommitted BLOCKED marker in the
+    main checkout lets a slot start the task (HEAD still says [ ]) and then holds that task's own merge."""
+    import contextlib
+    import io
+    import os
+    import subprocess
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        g = lambda *a: subprocess.run(['git', *a], cwd=tmp, capture_output=True, text=True)
+        g('init', '-q')
+        g('config', 'user.email', 't@t')
+        g('config', 'user.name', 't')
+        (tmp / 'plan').mkdir()
+        (tmp / 'plan' / 'TODO.md').write_text('# TODO\n\n- [ ] **F1** first | files: a.py\n', encoding='utf-8')
+        (tmp / 'plan' / 'DONE.md').write_text('# Done\n', encoding='utf-8')
+        (tmp / '.gitignore').write_text('.runner/\n', encoding='utf-8')
+        g('add', '-A')
+        g('commit', '-qm', 'init')
+        cwd = os.getcwd()
+        os.chdir(tmp)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                tid = MH.file_item([{'run': 'a', 'option': 'Raise gates_max to 3 on a', 'task': None}], 'L',
+                                   store=lambda q, opts, name: None)
+        finally:
+            os.chdir(cwd)
+        check('file (git): a task was filed', bool(tid), tid)
+        eq('file (git): the main checkout is clean after the item is filed', g('status', '--porcelain').stdout, '')
+        head = g('show', 'HEAD:plan/TODO.md').stdout
+        check('file (git): the item is [~] BLOCKED in HEAD', f'- [~] **{tid}**' in head and 'BLOCKED: DECIDE:' in head, head)
 
 
 sys.exit(report([run]))
