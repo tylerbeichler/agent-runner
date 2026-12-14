@@ -1,0 +1,27 @@
+15:33:35 +  0.0m slot 1 hung: claude pid 1600252 sid d5f829d9-5f79-4eda-90f6-549f7714a08e
+15:33:35 +  0.0m slot 2 busy: claude pid 1600253 sid 2685cbab-7b5f-4694-a46b-6d257b2880ab
+15:33:35 +  0.0m slot 1 hung: kids=[] tools=[] cpu=0.0 out=None quiet=None said=False since=None
+15:33:36 +  0.0m slot 2 busy: kids=[] tools=[1600420] cpu=0.0 out=None quiet=None said=False since=None
+15:34:40 +  1.1m slot 1 hung: kids=[1600493, 1600494, 1601419] tools=[1601419] cpu=0.0 out=391 quiet=61 said=False since=None
+15:34:40 +  1.1m slot 2 busy: kids=[1600490, 1600492, 1601377] tools=[1601377] cpu=1.13 out=391 quiet=61 said=False since=None
+15:35:44 +  2.1m slot 1 hung: kids=[1600493, 1600494, 1601419] tools=[1601419] cpu=0.0 out=391 quiet=125 said=False since=None
+15:35:44 +  2.2m slot 2 busy: kids=[1600490, 1600492, 1601377] tools=[1601377] cpu=2.29 out=391 quiet=126 said=False since=None
+15:35:55 +  2.3m LOG slot 1: T91 looks stalled (no transcript activity for 2 min, its tool used no CPU for 2 min); look at slot 1
+15:36:49 +  3.2m slot 1 hung: kids=[1600493, 1600494, 1601419] tools=[1601419] cpu=0.0 out=391 quiet=190 said=True since=1797280555.2816823
+15:36:49 +  3.2m slot 2 busy: kids=[1600490, 1600492, 1601377] tools=[1601377] cpu=3.47 out=391 quiet=190 said=False since=None
+15:37:53 +  4.3m slot 1 hung: kids=[1600493, 1600494, 1601419] tools=[1601419] cpu=0.0 out=391 quiet=254 said=True since=1797280555.2816823
+15:37:53 +  4.3m slot 2 busy: kids=[1600490, 1600492, 1601377] tools=[1601377] cpu=4.58 out=391 quiet=254 said=False since=None
+15:38:57 +  5.4m slot 1 hung: kids=[1600493, 1600494, 1601419] tools=[1601419] cpu=0.0 out=391 quiet=318 said=True since=1797280555.2816823
+15:38:57 +  5.4m slot 2 busy: kids=[1600490, 1600492, 1601377] tools=[1601377] cpu=5.7 out=391 quiet=318 said=False since=None
+15:40:00 +  6.4m LOG slot 1: T91 stalled for 4 min since it was said (no transcript activity for 6 min, its tool used no CPU for 6 min); ending its session and blocking it so the tasks after it go on
+15:40:00 +  6.4m TERMINATE 1600252
+15:40:00 +  6.4m slot 1 hung: kids=[] tools=[] cpu=0.0 out=None quiet=0 said=True since=None
+15:40:01 +  6.4m slot 2 busy: kids=[1600490, 1600492, 1601377] tools=[1601377] cpu=6.8 out=391 quiet=382 said=False since=None
+15:40:11 +  6.6m slot 1 hung: claude exited 143
+15:41:02 +  7.5m slot 2 busy: kids=[1600490, 1600492, 1601377] tools=[1601377] cpu=7.87 out=391 quiet=444 said=False since=None
+15:42:04 +  8.5m slot 2 busy: kids=[1600490, 1600492, 1601377] tools=[1601377] cpu=8.94 out=391 quiet=506 said=False since=None
+15:43:06 +  9.5m slot 2 busy: kids=[1600490, 1600492, 1601377] tools=[1601377] cpu=10.0 out=391 quiet=567 said=False since=None
+15:43:37 + 10.0m slot 1 hung: at the end alive=False returncode=143 stall_block={'T91'}
+15:43:37 + 10.0m slot 2 busy: at the end alive=True returncode=None stall_block={'T91'}
+15:43:37 + 10.0m slot 2 busy: ended by the script (end of the check)
+15:43:37 + 10.0m END

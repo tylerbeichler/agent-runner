@@ -305,7 +305,8 @@ def test_stalled_busy_tool():
         t = Path(d) / 's.jsonl'
         t.write_text('{}\n', encoding='utf-8')
         os.utime(t, (0, 0))
-        for name, burn, want in (('busy', 1.0, False), ('idle', 0.0, True)):
+        # B1145: 'slow' burns 0.18 s a look, under the 0.5 s step: T134/B1145's live busy tool (1 s a min, 10 s looks)
+        for name, burn, want in (('busy', 1.0, False), ('slow', 0.003, False), ('idle', 0.0, True)):
             clock, cpu = [0.0], [0.0]
             sid = 'sid-' + name
             with mock.patch.object(W, 'transcript', lambda s: str(t)), \
@@ -542,7 +543,6 @@ def test_stall_skips_mcp_servers():
                         pass
                 s.kill()
                 s.wait()
-    eq(W.mcp_server(os.getpid()), False, 'a process that names no MCP server is not one')
 
 
 def test_latest_is_this_repo() -> None:

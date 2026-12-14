@@ -1,0 +1,27 @@
+15:22:21 +  0.0m slot 1 hung: claude pid 1400053 sid b7630fc6-dc90-4db5-8249-e7126e75a84b
+15:22:21 +  0.0m slot 2 busy: claude pid 1400054 sid 2c0dccb8-bfac-4eb0-901e-7e55d1e78f3d
+15:22:22 +  0.0m slot 1 hung: kids=[] tools=[] cpu=0.0 out=None quiet=None said=False since=None
+15:22:22 +  0.0m slot 2 busy: kids=[1400130] tools=[1400186] cpu=0.0 out=None quiet=None said=False since=None
+15:23:26 +  1.1m slot 1 hung: kids=[1400183, 1400185, 1400836] tools=[1400836] cpu=0.0 out=391 quiet=61 said=False since=None
+15:23:26 +  1.1m slot 2 busy: kids=[1400184, 1400186, 1400894] tools=[1400894] cpu=1.04 out=391 quiet=61 said=False since=None
+15:24:29 +  2.1m slot 1 hung: kids=[1400183, 1400185, 1400836] tools=[1400836] cpu=0.0 out=391 quiet=125 said=False since=None
+15:24:30 +  2.1m slot 2 busy: kids=[1400184, 1400186, 1400894] tools=[1400894] cpu=2.1 out=391 quiet=125 said=False since=None
+15:24:40 +  2.3m LOG slot 1: T91 looks stalled (no transcript activity for 2 min, its tool used no CPU for 2 min); look at slot 1
+15:24:40 +  2.3m LOG slot 2: T92 looks stalled (no transcript activity for 2 min, its tool used no CPU for 2 min); look at slot 2
+15:25:34 +  3.2m slot 1 hung: kids=[1400183, 1400185, 1400836] tools=[1400836] cpu=0.0 out=391 quiet=189 said=True since=1797279880.5364218
+15:25:34 +  3.2m slot 2 busy: kids=[1400184, 1400186, 1400894] tools=[1400894] cpu=3.16 out=391 quiet=189 said=True since=1797279880.8135448
+15:26:37 +  4.3m slot 1 hung: kids=[1400183, 1400185, 1400836] tools=[1400836] cpu=0.0 out=391 quiet=253 said=True since=1797279880.5364218
+15:26:38 +  4.3m slot 2 busy: kids=[1400184, 1400186, 1400894] tools=[1400894] cpu=4.23 out=391 quiet=253 said=True since=1797279880.8135448
+15:27:41 +  5.3m slot 1 hung: kids=[1400183, 1400185, 1400836] tools=[1400836] cpu=0.0 out=391 quiet=316 said=True since=1797279880.5364218
+15:27:41 +  5.3m slot 2 busy: kids=[1400184, 1400186, 1400894] tools=[1400894] cpu=5.26 out=391 quiet=317 said=True since=1797279880.8135448
+15:28:44 +  6.4m LOG slot 1: T91 stalled for 4 min since it was said (no transcript activity for 6 min, its tool used no CPU for 6 min); ending its session and blocking it so the tasks after it go on
+15:28:44 +  6.4m TERMINATE 1400053
+15:28:44 +  6.4m LOG slot 2: T92 stalled for 4 min since it was said (no transcript activity for 6 min, its tool used no CPU for 6 min); ending its session and blocking it so the tasks after it go on
+15:28:44 +  6.4m TERMINATE 1400054
+15:28:45 +  6.4m slot 1 hung: kids=[] tools=[] cpu=0.0 out=None quiet=0 said=True since=None
+15:28:45 +  6.4m slot 2 busy: kids=[] tools=[] cpu=0.0 out=None quiet=0 said=True since=None
+15:28:55 +  6.6m slot 1 hung: claude exited 143
+15:28:55 +  6.6m slot 2 busy: claude exited 143
+15:32:25 + 10.1m slot 1 hung: at the end alive=False returncode=143 stall_block={'T92', 'T91'}
+15:32:25 + 10.1m slot 2 busy: at the end alive=False returncode=143 stall_block={'T92', 'T91'}
+15:32:25 + 10.1m END

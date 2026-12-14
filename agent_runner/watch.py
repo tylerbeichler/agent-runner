@@ -177,7 +177,9 @@ def stalled(pid: int, sid: str, limit: int) -> str | None:
     quiet = now - os.path.getmtime(t) if t and os.path.exists(t) else 0
     if busy := bool(tool_kids(pid)):
         cpu, before = tree_cpu(pid), _cpu_seen.get(sid)
-        if cpu is not None:
+        # the mark moves only once the CPU moved past the step (or fell: another tool), so a tool that burns a
+        # little each look still adds up to working (B1145: 1 s a minute never made 0.5 s in one 10 s look)
+        if cpu is not None and (before is None or cpu < before or cpu > before + 0.5):
             _cpu_seen[sid] = cpu
         out, out_before = tree_out(pid), _out_seen.get(sid)
         if out is not None:
