@@ -59,9 +59,10 @@ function conceptsHTML(){
    page framed (conceptFrame: Expand, Full page), then the option buttons `btns` of that view; a page with no local copy
    but a link (n.url) is a link in the same window */
 function conceptQuestionHTML(n,btns){
-  const f=conceptFrame(n), u=n.link&&/^https?:\/\//.test(n.url||'')?esc(n.url):'';
+  const f=conceptFrame(n), u=(n.link||n.pagelink)&&/^https?:\/\//.test(n.pagelink||n.url||'')?esc(n.pagelink||n.url):'';  // B1062: a concept with no kept copy still links its page
   const l=!u?'':f?`<a class="asklink qpage" href="${u}" target="_blank" rel="noopener">Open the concept page ${typeof I!=='undefined'?I.ext:''}</a>`:`<a class="btn qpage" href="${u}" rel="noopener">Open the options page</a>`;  // B957: framed, a link beside the strip too
-  return f+l+btns;
+  const no=n.nopage?`<div class="small">Its options page was not kept, so there is nothing to show here.</div><div class="btns"><button class="btn" data-about="republish:${esc(n.concept||n.id)}">Ask the chat to republish the page</button></div>`:'';  // B1062
+  return f+l+no+btns;
 }
 /* F83: where each view was scrolled to (S.at), whether Talk follows its newest words (S.pin) */
 /* F463, F605: a concept item's options page, framed in its card (the run page's own copy, sandboxed, lazy) as a small
@@ -80,8 +81,14 @@ function conceptDownload(n){  /* F651: the full page's Download icon, left of it
   return `<a class="icon cfdl" href="${esc(tq(n.frame))}" download="${esc(name)}" aria-label="Download the options page" title="Download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></a>`}
 /* F682: the full page is a modal <dialog> in the browser's top layer, so it covers the whole window over the chat,
    its terminal and the side list, whatever pane draws it. Esc (the dialog's cancel) closes it as its X and backdrop do */
+/* F711 (concept K50 A): one popup for the concept's full page and the Tools terminal: it grows (popgrow) from
+   the point of the press that opened it (POP_AT, set in the click handler), or from its middle */
+let POP_AT=null;
+function popFrom(el){if(!el)return;const p=POP_AT;POP_AT=null;if(!p){el.style.transformOrigin='';return}
+  let x=el.offsetLeft, y=el.offsetTop;const o=el.offsetParent;if(o){const r=o.getBoundingClientRect();x+=r.left;y+=r.top}  // its place without a transform
+  el.style.transformOrigin=`${Math.round(p.x-x)}px ${Math.round(p.y-y)}px`}
 const cfpageClose=()=>{S.framePage=null;render(true)};
 if(typeof document!=='undefined'&&typeof MutationObserver!=='undefined'){
-  new MutationObserver(()=>{for(const d of document.querySelectorAll('dialog.cfpage:not([open])'))try{d.showModal()}catch(_){d.setAttribute('open','')}}).observe(document.documentElement,{childList:true,subtree:true});
+  new MutationObserver(()=>{for(const d of document.querySelectorAll('dialog.cfpage:not([open])')){try{d.showModal()}catch(_){d.setAttribute('open','')}popFrom(d.querySelector('.cfbox'))}}).observe(document.documentElement,{childList:true,subtree:true});
   document.addEventListener('cancel',e=>{if(e.target.matches&&e.target.matches('dialog.cfpage')){e.preventDefault();cfpageClose()}},true);
 }

@@ -65,7 +65,13 @@ def test_refusals():
     has(R('B1', reproduced='maybe'), r'yes\|no', 'a bad --reproduced')
     has(R('F1', reproduced='no'), r'bug \(B\) task', '--reproduced only on a B task')
     eq(R('B1', reproduced='no'), None, '--reproduced no on a B task')
-    eq(R('B1'), None, 'a B task without --reproduced is fine (no claim either way)')
+    has(R('B1'), 'is a bug task', 'F776: a B task without --reproduced is refused')
+    eq(R('B1', reproduced='obvious'), None, 'F776: --reproduced obvious on a plain code fix')
+    eq(outcome.refusal('B1', blocked=True), None, 'F776: a blocked B task needs no --reproduced')
+    check(outcome.still_broken('still broken, the menu does nothing') and outcome.still_broken('Still broken')
+          and not outcome.still_broken('Close, it is fine'), 'F776: a still-broken reply is read')
+    has(' '.join(outcome.still_argv('B1', {'files': ['a.py']}, 'still broken on the phone')),
+        "why B1's check missed", 'F776: the reopened task asks why the old check missed')
     has(R('F1', 'partial', filed='K9', known={'K1'}), 'no such task in the plan', 'a --filed id not in the plan')
     eq(R('F1', 'partial', filed='K1', known={'K1'}), None, 'a --filed id in the plan')
     from agent_runner import brief
@@ -135,10 +141,10 @@ def test_card():
             outcome.on_done(c, 'B523', 'B523 subject unused', F('partial', next='try the share sheet',
                                                                   did='added a test, missing row not reproduced'))
             k = outcome.card(c, 'B523')
-            eq(k['summary'], 'Ended partial', 'the headline')
+            eq(k['summary'], 'Left to do: try the share sheet', 'F720: the headline says what is left')
             eq(k['said'], 'added a test, missing row not reproduced', 'the commit subject when no write-up is kept')
-            eq(k['options'], ['Close, it is fine', 'Queue: try the share sheet', 'Drop the bug'], 'F673: the buttons')
-            eq(outcome.buttons('F9', {}), ['Close, it is fine'], 'F673: no idea, not a bug: close only')
+            eq(k['options'], ['Fix it', 'Close, it is fine', 'Queue: try the share sheet', 'Drop the bug'], 'F673: the buttons')
+            eq(outcome.buttons('F9', {}), ['Fix it', 'Close, it is fine'], 'F712: fix it first, then close')
             eq(outcome.answer_of('Queue: try the share sheet'), outcome.ANSWERS[1], 'the named idea queues')
             eq(outcome.answer_of('Close, it is fine'), outcome.ANSWERS[0], 'close')
             c.notes('writeups', 'B523.md').write_text('added a test that passes on current code\n', encoding='utf-8')
@@ -151,7 +157,7 @@ def test_card():
                 state.C = was
             eq((d['said'], d['title'], d['steps']), ('Choose', 'Choose button', []), 'the card: titled by the task')
             has(d['summary'], 'passes on current code', "F673: the card's line is what the agent did")
-            eq(d['lead'], ['Ended partial'], 'then what is open')
+            eq(d['lead'], ['Left to do: try the share sheet'], 'then what is open')
             added = []
             r = json.loads(c.notes('outcome', 'B523.json').read_text())
             old_add = ot._plan_add
@@ -164,6 +170,41 @@ def test_card():
             has(outcome.close('outcome-B523', c, 'Queue: try the share sheet'), 'closed', 'and the item closes')
             eq(outcome.card(c, 'B523'), {}, 'no card once closed')
         finally:
+            ot._dir = old
+
+
+def test_fix_it():
+    """F712: 'Fix it' is the first button, recommended; it queues a fix task after the source task and closes."""
+    with tempfile.TemporaryDirectory() as t:
+        c = Conf(Path(t))
+        from agent_runner import option_tasks as ot
+        old = ot._dir
+        ot._dir = lambda root=None: c.notes('option-tasks', 'x').parent
+        added = []
+        outcome._plan_add = lambda a: added.append(a) or 'B77'
+        try:
+            outcome.on_done(c, 'B523', 'B523 x', F('partial', did='the fix did not hold'))
+            eq(outcome.card(c, 'B523')['options'][0], 'Fix it', 'Fix it is first')
+            eq(outcome.detail(c, 'B523').rsplit('[', 1)[1], 'Fix it / Close, it is fine / Drop the bug]', 'first in the bracket, no recommended text')
+            outcome._plan_add = lambda a: ''
+            has(outcome.close('outcome-B523', c, 'Fix it'), 'could not be queued', 'a refused add keeps the card')
+            outcome._plan_add = lambda a: added.append(a) or 'B77'
+            from agent_runner import ui_model_actions as A
+            old_label = A.U.need_label
+            A.U.need_label = lambda tid: 'OUTCOME'
+            try:
+                eq(A.answer_argv('outcome-B523', 'Fix it', button=True)[0], ['plan', 'confirm', 'outcome-B523', 'Fix it'],
+                   'the tap settles it with plan confirm')
+            finally:
+                A.U.need_label = old_label
+            has(outcome.close('outcome-B523', c, 'Fix it'), 'B77 is queued', 'tapping it queues a task')
+            eq(added[0][0], 'B', 'a bug task')
+            has(added[0][1], 'B523', 'naming the source task')
+            has(added[0][1], 'the fix did not hold', 'carrying what was seen')
+            eq(added[0][2:4], ['--after', 'B523'], 'after the source task')
+            eq(outcome.card(c, 'B523'), {}, 'and the card closes')
+        finally:
+            outcome._plan_add = None
             ot._dir = old
 
 
@@ -212,10 +253,11 @@ def test_follow_up():
         outcome.on_done(c, 'B523', 'B523', F(skipped=['read the wording aloud'], by=['person']))
         rows = [r for r in outcome.asks(c) if r[1] == 'outcome-by-hand']
         eq(len(rows), 1, 'one Try these by hand item for both tasks')
-        eq((rows[0][3], rows[0][5]), ('2 checks to try by hand', 'Try these by hand'), 'its text')
+        eq((rows[0][3], rows[0][5]), ('2 checks to try by hand: 1 on iPhone, 1 anywhere', 'Try these by hand'), 'its text')
         k = outcome.card(c, 'by-hand')
-        eq(k['checks'], ['Fixed thing (B9): tap it on the iPhone', 'Choose button on the phone (B523): read the wording aloud'],
-           'the card lists every check')
+        eq(k['checks'], ['iPhone:', 'Fixed thing: tap it on the iPhone', 'Anywhere:',
+                         'Choose button on the phone: read the wording aloud'],
+           'the card lists every check, in plain words (F735: no ids)')
         has(outcome.detail(c, 'by-hand'), 'read the wording aloud', 'and its detail')
         outcome.close('outcome-by-hand', c)
         eq([r for r in outcome.asks(c) if r[1] == 'outcome-by-hand'], [], 'closing clears the list')
@@ -223,6 +265,19 @@ def test_follow_up():
             'lists under Needs you', 'a runner check still asks')
 
 
+def test_by_hand_button():
+    """B1055: the by-hand list's 'Tried them all' button settles it with plan confirm, not nothing."""
+    from agent_runner import ui_model_actions as A
+    old = A.U.need_label
+    A.U.need_label = lambda tid: 'OUTCOME'
+    try:
+        eq(A.answer_argv('outcome-by-hand', outcome.HAND_ANSWER, button=True)[0],
+           ['plan', 'confirm', 'outcome-by-hand', outcome.HAND_ANSWER], 'Tried them all closes the list')
+        eq(A.answer_argv('outcome-B523', 'whatever', button=True)[0], [], 'an unknown answer still does nothing')
+    finally:
+        A.U.need_label = old
+
+
 if __name__ == '__main__':
-    sys.exit(report([test_flags, test_refusals, test_items, test_keep_without_state, test_card, test_release,
-                     test_follow_up]))
+    sys.exit(report([test_flags, test_refusals, test_items, test_keep_without_state, test_card, test_fix_it, test_release,
+                     test_follow_up, test_by_hand_button]))

@@ -201,7 +201,7 @@ def test_tailnet_https_f96(tmp: Path) -> None:
     def start(home=0, site=(), path='', **settings):
         log.clear()
         env = {'AGENT_RUNNER_NO_WEB': '', 'AGENT_RUNNER_NO_SERVE': '', 'PATH': path or f'{bin_}{os.pathsep}{real}'}
-        with mock.patch.dict(os.environ, env), mock.patch.object(W, 'home_port', lambda: home), \
+        with mock.patch.dict(os.environ, env), WP(W, 'home_port', lambda: home), \
                 mock.patch.dict(S.C.run, {'web': True, 'web_port': port, 'web_https': True, **settings}), \
                 WP(W, 'site_urls', lambda root=None, https=None: list(site)):
             return W.start_web()
@@ -951,7 +951,7 @@ def test_project_file_f448b(tmp: Path) -> None:
         return
     d = json.loads(r.stdout)
     check('read only' not in d['page'] and 'Commands' in d['page'], 'Project file opens, not read only')
-    bare = [id_ for id_, h in d['rows'].items() if not re.search(r'data-f="set|data-setstep|data-setagent|data-setpart|setlock', h)]
+    bare = [id_ for id_, h in d['rows'].items() if not re.search(r'data-f="set|data-setstep|data-setagent|data-setpart|data-sizes|setlock', h)]
     eq(bare, [], 'every key has a control or a stated reason')
     asks = [id_ for id_, h in d['rows'].items() if 'data-about="setting:' not in h or 'data-setmore=' not in h]
     eq(asks, [], 'every open row has More… and Ask a chat to change it')

@@ -72,7 +72,7 @@ def test_decide_options_f181c(tmp: Path) -> None:
         todo.write_text(plain.replace('DECIDE: which layout https://claude.ai/artifact/abc', f'DECIDE: {words}'), encoding='utf-8')
         return U.row_of('need', 'D3')
     said = lambda row: [(a['label'], a['value']) for a in row['answers']]  # noqa: E731
-    look = [('Full (recommended)', 'Full'), ('Small', 'Small'), ('No change', 'No change')]
+    look = [('Full', 'Full'), ('Small', 'Small'), ('No change', 'No change')]
     f179 = 'Which look for the chat window: Full (recommended), Small, or no change?'
     eq((said(row := ask(f'{f179} {link}')), row.get('options')), ([], None), "F179's question, options in prose: never guessed")
     row = ask(f'Which look for the chat window? [Full (recommended) / Small / No change] {link}')
@@ -80,9 +80,9 @@ def test_decide_options_f181c(tmp: Path) -> None:
     check('[Full' not in json.dumps([row['ask'], row['ask_short'], row['what'], row['detail']['steps'], row['detail']['summary']]),
           'the bracket is not shown in the question', row)
     eq(U.row_labels('need', row), {'need_answer1': 'Full', 'need_answer2': 'Small', 'need_answer3': 'No change'}, 'what a press sends: the bare names')
-    eq(said(ask('Which size? [small / iPhone (Recommended)]')), [('iPhone (recommended)', 'iPhone'), ('small', 'small')],
+    eq(said(ask('Which size? [small / iPhone (Recommended)]')), [('iPhone', 'iPhone'), ('small', 'small')],
        'the recommended first, the rest as given, names as written')
-    eq(said(ask('Ship it? [Yes / No (recommended)].')), [('No (recommended)', 'No'), ('Yes', 'Yes')], 'Yes and No with one recommended')
+    eq(said(ask('Ship it? [Yes / No (recommended)].')), [('No', 'No'), ('Yes', 'Yes')], 'Yes and No with one recommended')
     for bad in ('[A]', '[A/B]', '[A / ]', '[ / B]', '[A / a]', '[A (recommended) / B (recommended)]', '[A / B', '[A / B] or so',
                 '[A [x] / B]', '[A / -b]', '[' + ' / '.join(f'o{j}' for j in range(13)) + ']', '[(recommended) / B]'):
         row = ask(f'Which one? {bad}')
@@ -95,7 +95,7 @@ def test_decide_options_f181c(tmp: Path) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     opts = [{'name': 'Keep'}, {'name': 'Move [it] / all', 'rec': True}]
     f.write_text(json.dumps({'options': opts}), encoding='utf-8')
-    eq(said(ask('Which one, then?')), [('Move [it] / all (recommended)', 'Move [it] / all'), ('Keep', 'Keep')], "the ask file's options")
+    eq(said(ask('Which one, then?')), [('Move [it] / all', 'Move [it] / all'), ('Keep', 'Keep')], "the ask file's options")
     row = ask('Which one? [A / B]')
     eq((row['answers'][1]['value'], row['what']), ('Keep', 'Which one?'), 'it wins over a bracket, which is still not shown')
     for bad in ('x', [], [{'name': 'A'}], [{'name': 'A'}, 'B'], [{'name': 'A'}, {'name': 3}], [{'name': 'A'}, {'name': 'B', 'rec': 'yes'}]):
@@ -128,18 +128,20 @@ def test_need_detail_f162(tmp: Path) -> None:
     for odd in ('', 'x', '  a; b  ', 'Pick: 1) a 2) b', 'Read (a; b: c', 'See https://x.y/z: ok. e.g. This one; then\nthat', '`a; b` then c'):
         eq(''.join(p for _, p in N.split_ask(odd)), odd, f'joined back: {odd!r}')
     b = got['B160']
-    eq((b['said'], b['where'], b['summary']), ('Check this', 'iPhone, Safari', 'Reload, open a chat, tap the message box'), 'the card')
-    eq(b['steps'], ['Reload, open a chat, tap the message box', 'Close the keyboard', 'Same in Talk, Home, Settings and a sheet.'], 'B160: the steps')
+    # F721: no device and no steps are guessed from the words: they stay as written, in the lead
+    eq((b['said'], b['where'], b['summary']), ('Check this', '', 'On an iPhone in Safari, after this lands and the run restarts'), 'the card')
+    eq(b['steps'], [], 'B160: no steps guessed')
     eq(b['expect'], ['The header stays and the box rides up with no grey band.', 'It glides back.'], 'B160: what to see')
-    eq(b['lead'], ['On an iPhone in Safari, after this lands and the run restarts'], 'B160: where and when')
+    eq(b['lead'], ['On an iPhone in Safari, after this lands and the run restarts', 'Reload, open a chat, tap the message box',
+                   'Close the keyboard', 'Same in Talk, Home, Settings and a sheet.'], 'B160: the words as written')
     check('Chat and Home were already seen working on the iPhone 15 Pro' in b['notes'], 'B160: the rest is kept', b['notes'])
     eq((len(got['F154']['steps']), got['F154']['expect'], got['F154']['where']),
-       (2, ['Taps still open rows, and holding a chat row still drags it'], 'iPhone'), 'F154')
-    eq((got['F106h']['said'], len(got['F106h']['steps']), got['F106h']['expect']), ('Do this', 1, []), 'F106h: code after a colon is the same step')
-    check('`run login copilot`' in got['F106h']['steps'][0], 'and it is kept', got['F106h'])
+       (0, ['Taps still open rows, and holding a chat row still drags it'], ''), 'F154')
+    eq((got['F106h']['said'], len(got['F106h']['steps']), len(got['F106h']['lead']), got['F106h']['expect']), ('Do this', 0, 1, []), 'F106h: code after a colon is the same piece')
+    check('`run login copilot`' in got['F106h']['lead'][0], 'and it is kept', got['F106h'])
     eq((got['B163']['said'], got['B163']['steps']), ('Stuck', ['Waits for its Windows run']), 'B163')
-    eq((len(got['B177']['steps']), len(got['B177']['expect'])), (3, 1), 'B177: then is a step, the colon what to see')
-    eq((len(got['R6']['steps']), got['R6']['expect']), (3, ['Is the run still going?']), 'R6: (1) and (2)')
+    eq((len(got['B177']['steps']), len(got['B177']['lead']), len(got['B177']['expect'])), (0, 3, 1), 'B177: then is a piece, the colon what to see')
+    eq((len(got['R6']['steps']), len(got['R6']['lead']), got['R6']['expect']), (0, 4, ['Is the run still going?']), 'R6: its when, (1) and (2)')
     eq(N.detail('DECIDE', 'F1', 'Which look: Full, Small?', '', '')['question'], 'Which look: Full, Small?', 'a question is one piece')
     for ask in ('Stuck: 1) do this. 2) do that', 'Stuck: (1) do this. (2) do that', 'Stuck: 1. do this. 2. do that - reply with what to do'):  # B797
         eq(''.join(p for _, p in N.split_ask(ask, False)), ask, f'joined back: {ask!r}')
@@ -240,7 +242,7 @@ def test_decide_question_b223a(tmp: Path) -> None:
     for label in ('CONFIRM', 'BLOCKED'):
         d = row('Open Home; tap Undo: the list returns', label)['detail']
         eq((d['steps'], d['expect'], d['lead'], d['question'], d['summary']),
-           (['Open Home', 'Tap Undo'], ['The list returns'], [], '', 'Open Home'), f'{label}: unchanged')
+           ([], ['The list returns'], ['Open Home', 'Tap Undo'], '', 'Open Home'), f'{label}: the words stay as written (F721)')
 
 
 def test_whole_b793b(tmp: Path) -> None:
@@ -259,7 +261,7 @@ def test_whole_b793b(tmp: Path) -> None:
             check(len(row['ask_short']) <= U.ASK_SHORT, f'{label}: ask_short is cut', row['ask_short'])
         if label in ('CONFIRM', 'BLOCKED'):
             d = U.needs_rows([(label, 'D9', '', f'1) {step}. 2) {step}', '', title, False)], NOW)[0][0]['detail']
-            eq((d['summary'], d['steps']), (step + '.', [step + '.', step]), f'{label}: two long steps, each whole')
+            eq((d['summary'], d['steps'], d['lead']), (step + '.', [], [step + '.', step]), f'{label}: two long pieces, each whole')
 
 
 def test_old_script_c37a(tmp: Path) -> None:
@@ -277,7 +279,7 @@ def test_old_script_c37a(tmp: Path) -> None:
     eq([m.get('link') for m in d['step_more']], [None, 'https://example.com/keys', 'https://example.com/help', None], 'its links')
     check(not mark.exists(), 'nothing ran')
     check(not any('cmd' in m for m in d['step_more']), 'no run line')
-    eq(N.detail('CONFIRM', 'D3', 'Check it', 'T', '')['steps'], ['Check it'], 'only a BLOCKED item reads it')
+    eq(N.detail('CONFIRM', 'D3', 'Check it', 'T', '')['steps'], [], 'only a BLOCKED item reads it')
 
 
 def test_part_of_part_b199(tmp: Path) -> None:
@@ -405,9 +407,18 @@ def test_edits_held_f697(tmp: Path) -> None:
         check(edits_held.held('T9', 'main has edits', 0, now=10**6), 'ask file written')
     rows = [r for r in U.needs_rows([], NOW)[0] if r['id'] == 'T9']
     eq(len(rows), 1, 'one Needs you row')
+    d = rows[0]['detail']  # T50: the page reads detail.steps; a bare string emptied the whole Needs you list
+    check(isinstance(d, dict) and isinstance(d.get('steps'), list), 'its detail has a steps list', d)
     edits_held.forget('T9')
     check(not asks.ask_file('T9').exists(), 'forget clears it')
 
 
+def test_why_open_f751():
+    """F751: opening a Needs you card shows 'Why it waits' already open, no second press"""
+    js = (Path(__file__).resolve().parent.parent / 'agent_runner' / 'page' / '070-plan.js').read_text(encoding='utf-8')
+    opener = next(l for l in js.splitlines() if l.startswith('function needOpen('))
+    check('S.askFold={why:true}' in opener, 'needOpen starts with Why it waits open', opener)
+
+
 if __name__ == '__main__':
-    raise SystemExit(report([in_tmp(test_edits_held_f697), in_tmp(test_chat_outcome_b989), in_tmp(test_chat_settles_item_bug5), in_tmp(test_option_tasks_f192d3), in_tmp(test_open_chat_f209c), in_tmp(test_concept_item_f197b1), in_tmp(test_frame_kept_b860), in_tmp(test_decide_options_f181c), in_tmp(test_decide_question_b223a), in_tmp(test_part_of_part_b199), in_tmp(test_whole_b793b), in_tmp(test_old_script_c37a), in_tmp(test_need_detail_f162), in_tmp(test_need_answers_c33)]))
+    raise SystemExit(report([test_why_open_f751, in_tmp(test_edits_held_f697), in_tmp(test_chat_outcome_b989), in_tmp(test_chat_settles_item_bug5), in_tmp(test_option_tasks_f192d3), in_tmp(test_open_chat_f209c), in_tmp(test_concept_item_f197b1), in_tmp(test_frame_kept_b860), in_tmp(test_decide_options_f181c), in_tmp(test_decide_question_b223a), in_tmp(test_part_of_part_b199), in_tmp(test_whole_b793b), in_tmp(test_old_script_c37a), in_tmp(test_need_detail_f162), in_tmp(test_need_answers_c33)]))

@@ -9,7 +9,8 @@ SAFE_SHELL = ('Change files with your file-editing tool, never with `sed -i`, `p
               'to decode, and in an unattended session nobody is there, so it is refused and the minutes are lost. '
               'Delete only paths you name in full (never `rm -rf` on a variable or a glob), and never `git reset '
               '--hard`, `git clean`, `git checkout -- .`, `git stash` or `git push --force`: they destroy work you '
-              'cannot get back.')
+              'cannot get back. Use absolute paths and no shell variables (`rm $S/x` stops on a "dangerous rm" '
+              'prompt nobody answers), and put this rule in every subagent (Task tool) prompt you write.')
 
 # B880: control sessions (and the concepts they write) hit the same safety prompt, with nobody to answer it.
 CONTROL_SHELL = ('**Shell commands:** edit files with the edit/write tools, never a python or sed heredoc; one plain '
@@ -22,6 +23,13 @@ VERIFY = ('Verify before asking: before you turn a check into an F task for a pe
           'yourself with what is already here: ~/.claude/ACCESS.md if it exists (this machine\'s logins) and the '
           '`## Tools` section of the repo\'s CLAUDE.md (its reach: ssh hosts, preview servers, headless checks). '
           'Hand a person only what truly needs one: a physical device, a judgment call.')
+
+# F777: an unknown name (host, device, project, login) is looked up and tried before saying it cannot be reached.
+LOOKUP_NAMES = ('Look names up before you say you cannot: a name you do not know in the ask (a host, device, project, '
+                'login) or any need to reach another machine is looked up first in ~/.claude/ACCESS.md, ~/.ssh/config '
+                '(and its Include files) and `agent-runner hosts`, then tried (`ssh NAME`) before you ask or settle for '
+                'a workaround. Asked to change another project: find where its runner lives (`agent-runner hosts`, '
+                'ssh to the machines listed) and file it there with `plan add`, not as an issue elsewhere.')
 
 # F200a: one text for the slot brief and the queue guides, in every project: work in different files runs at once.
 OWN_FILES = ('Put a new area in a module and a test file of its own, not in a big file other tasks also change, unless '

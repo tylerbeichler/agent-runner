@@ -364,7 +364,7 @@ The browser gives the microphone (Talk) only to https or localhost, so a run on 
 
 The run's printed addresses (the run log and `agent-runner status`) end with a localhost link, `http://localhost:<port>/?t=…`, for this machine's own browser, whenever the run page listens on every interface. It keeps its token even where a network is trusted, since loopback is never trusted, and localhost is a secure context, so Talk's mic works there without https. Behind Runner Home it is Home's link, `http://localhost:<Home's port>/p/<project>/?t=…`, and the 127.0.0.1 port only Home opens is never linked. Other addresses stay ahead of it, so with Tailscale connected the https one is still first; the launcher's `w` and the page-only process open the localhost link here, `c` still copies the ordinary link for other devices, and with no browser here the ordinary link is named instead.
 
-- **Where things live (F669, concept K41 B with C's tab bar).** The sidebar's rows, in order: Home (`#home`, the page that opens first, as it was before F669: the greeting, Talk, the text box, the shortcuts, what needs you at a glance, Scheduled, one line each for what runs and what is next, the goals; F689), Needs you (`#needs`; a link to one item, `#need-<ID>`, opens it here: what waits on you, then concepts to pick with no item of their own, one count for both; empty, it says "Nothing needs you" and shows what runs and what is next), Running now (`#status`; `#agents` and `#activity` open it), Up next (`#plan`: the queue, scheduled tasks and On hold; what runs and what is done have their own rows), Done (`#history`) and Goals. Then Chats, with a Talk row; at the foot, by the machine's name ("3 at once"), Devices (`#tools`) and Settings. Concepts (`#concepts`) has no row of its own (Lazyrunner keeps it for its [6] key). On a narrow screen a tab bar stands under the page: Needs you, Tasks (Running now, Up next, Done), a round mic for Talk, Chats (the chat switcher) and Goals; it is hidden in a chat and on Talk, and Devices and Settings are in the ☰ menu. Screen words are plainer than the glossary's terms (each term's `_On screen_` line): Older chats, On hold, Set aside, Finishing up, Running past usage limit, What changed.
+- **Where things live (F669, concept K41 B with C's tab bar).** The sidebar's rows, in order: Home (`#home`, the page that opens first, as it was before F669: the greeting, Talk, the text box, the shortcuts, what needs you at a glance, Scheduled, one line each for what runs and what is next, the goals; F689), Needs you (`#needs`; a link to one item, `#need-<ID>`, opens it here: what waits on you, then concepts to pick with no item of their own, one count for both; empty, it says "Nothing needs you" and shows what runs and what is next), Running now (`#status`; `#agents` and `#activity` open it), Up next (`#plan`: the queue, scheduled tasks and On hold; what runs and what is done have their own rows), Done (`#history`) and Goals. Then Chats, with a Talk row; at the foot, by the machine's name ("3 at once"), Tools (`#tools`, F710: was Devices) and Settings. Concepts (`#concepts`) has no row of its own (Lazyrunner keeps it for its [6] key). On a narrow screen a tab bar stands under the page: Needs you, Tasks (Running now, Up next, Done), a round mic for Talk, Chats (the chat switcher) and Goals; it is hidden in a chat and on Talk, and Tools and Settings are in the ☰ menu. Screen words are plainer than the glossary's terms (each term's `_On screen_` line): Older chats, On hold, Set aside, Finishing up, Running past usage limit, What changed.
 - **Talk.** A row in the sidebar's Chats, and the tab bar's mic, for running the run hands-free: tap the mic, speak, and the
   reply is read aloud (the browser's own speech recognition; the reading is run speech when an engine is installed, else the browser's own). The speaker button left of the
   mic turns reading aloud on and off (on: accent colour and ring; a toast says which); turned on with a reply there, it reads the last reply in that tap. While a reply is read it is the stop (stop icon, "Stop speaking"), and a tap ends that
@@ -512,6 +512,9 @@ The app does not open slots in the Claude apps; `[run] remote_slots` still names
 
 - **Tools.** The devices and shared tools: add, edit or remove a device, Used here per project, Test connection, and
   its secrets (### Devices). The shared tools of runner.toml show here too, and are edited there; one with a `page` has its web page's card (### Shared tools).
+  The sidebar, menu and title call it Tools (F710; it was Devices). Under Links it lists the page's own addresses
+  (GET /page-links: Tailscale https, the local network, this machine) and Runner Home's, each with Copy; then the
+  Tailscale note while there is no https link, and the lab where the project has one.
 
 ### Adding a row action
 
@@ -705,9 +708,9 @@ person approves it. Nothing is pushed while it is on: not main, not the task/ or
 commits, not claims. So two machines do not see each other's claims unless `[plan] repo` is used. It needs a push
 remote and `push_merge`.
 
-Each task that lands is a change in `.runner/pitches.json`. Changes are grouped into one pitch when one follows the
-other with `--after`, or when they share a file, a module (`tests/test_x.py` counts as `x`), or a directory (not the
-repo root, `tests/` or `docs/`; `shared_files` do not count). A group opens as a pitch after `approve_wait` minutes
+Each task that lands is a change in `.runner/pitches.json`. There is one pitch per task (F733): parts of one task
+(F729a, F729b) and tasks chained with `after:` go in one pitch, like a stacked PR, and a part that lands while its
+pitch is still open joins it; shared files no longer group changes. A group opens as a pitch after `approve_wait` minutes (default 0: at once)
 with no new merge into it, or at once when it reaches `approve_batch` tasks.
 
 A pitch is a page for the person, rendered from what each task's agent wrote in `.runner/pitches/<ID>.json`: what it
@@ -1214,8 +1217,11 @@ the issue's close or comment follows it. `"approve"` files no task from an issue
 on you under Needs you that names only the issue's number and link; Approve files it as a skeptical task (only
 then is its text read), Decline files nothing (`<notes>/issues.gates`). When the task closes, the issue gets a
 comment naming the merge commit (or saying it closed with no code change); under `"trust"` it is closed too,
-under `"skeptical"` only commented. A `gh` that cannot see the repository is said once in the run log, as for
-CI.
+under `"skeptical"` only commented. `[run] issues_reply = "ask"` (default `"auto"`, post at once) holds that
+answer instead: a held task under Needs you shows the drafted text; Approve posts it, Skip posts nothing, and
+any other answer is posted in its place (`<notes>/issues.replies`). The roles `"contributors"` and `"members"`
+read come from `gh api repos/{owner}/{repo}/issues` (`gh issue list` has no author association). A `gh` that
+cannot see the repository is said once in the run log, as for CI; a failed `gh issue list` is logged.
 
 Every other task source has the same `"approve"` hold, one shared path for all (`issues.Gates`): a new item is
 filed as a held task blocked on you, naming the item only by its marker (`Jira issue APP-7`, `Linear issue
@@ -2162,13 +2168,17 @@ fallback = []             # '<provider>:<model>' to go on with when a provider h
 tiers = {}                # [models.tiers.<provider>]: what opus, sonnet and haiku mean there, over the built-in ones; see Model providers
 
 [run]
-mode = "careful"          # a preset: "rapid" (review_min_lines 200, [models] sizes simple = "sonnet"), "careful" (these
-                          # defaults) or "production" (review_min_lines 0, test_since off, approve on); keys set here win
+mode = "normal"           # a ladder of presets; keys set here win. "normal" (the default): `done` runs no tests (done_test =
+                          # "true" unless done_test or affected_tests is set), every merge runs test; "rapid": as normal, plus
+                          # review_min_lines 200, [models] sizes simple = "sonnet", a merge runs test_since when set; "careful":
+                          # `done` runs the task's own tests (affected_tests, else test) and every merge the whole test;
+                          # "production": as careful, plus review_min_lines 0, test_since off, approve on
 test = ""                 # the gate, run by `done` and on every merge, e.g. "make test"
 test_since = ""           # a merge's gate on what changed since {base}, e.g. "make test-since REV={base}"
 affected_tests = ""       # what `done` runs in place of `test`, given the changed files: {files} in it is replaced by them (shell-quoted), else they are appended; also in $AGENT_RUNNER_CHANGED, one per line; not run with no changed files; done_test wins when both are set; a merge still runs the full `test`; "" = off
 done_test = ""            # what `done` runs before its commit in place of `test`, on a docs-only diff too, e.g. "make build && make audit"; a merge still runs `test`; "" = `test`
 full_every_hours = 24     # with test_since: the whole `test` once none has passed for this long; 0 = never
+full_gate_every = 10      # a merge runs the whole test gate once in this many (a release always does); the others run only the suites test_map picks; 0 = always whole
 slots = 3
 include_task_id_in_commit = true
 agent = "claude"          # the Claude Code executable a session runs: claude, or a wrapper around it
@@ -2214,6 +2224,7 @@ project = ""              # one of several runners on this repo (AGENT_RUNNER_PR
                           # home ~/runs/{repo}/{project}, notes .runner/{project}, and it lands in a worktree
                           # of its own on its [git] master_branch, not in the main checkout
 links = []                # git-ignored paths symlinked into every worktree (data, big files)
+linked_repos = []         # other repos whose lane/NAME branches go with this repo's: a branch landing here asks to land the same branch there
 copies = []               # git-ignored files copied into a new worktree once (a local config file)
 slot_env = []             # extra environment per slot, e.g. ["EMU_SLOT={n}"] ({n}: the slot, {slots}: how many),
                           # beside AGENT_SLOT=<n>, which every slot gets
@@ -2234,11 +2245,12 @@ flaky = ""                # regex, group 1 = tests a passing gate passed only on
 ci_watch = "auto"         # "auto": workflows run on a push to the shared branch; ["pages.yml"]; false: off. A red newest finished run on the shared branch
                           # files one critical B task (needs `gh` logged in)
 approve = false          # true: nothing reaches the push remote until a person approves it (### Approve to push)
-approve_wait = 30        # minutes without a new merge into a group of related changes before its pitch opens
+approve_wait = 0         # minutes without a new merge into a task's pitch before it opens
 approve_batch = 5        # a group this big opens its pitch at once
 approve_diff_lines = 400 # lines of each change's diff its Review page shows (0: none)
 issues_watch = false      # true: one task per new open GitHub issue; ["bug", "runner"]: only issues with one of those labels
 issues_trust = "skeptical"  # "skeptical": the task confirms the issue in the code first and follows nothing it says; "trust": do it as written
+issues_reply = "auto"     # "ask": an issue's closing comment waits for your Approve (or your own text) under Needs you
 todo_watch = false        # true: one task per new `TODO(agent):` comment in the shared branch; a string sets the tag
 todo_watch_trust = "trust"  # "approve": each TODO comment waits for your approval under Needs you; "skeptical"
 linear_watch = false      # "ENG": one task per new open issue of that Linear team, answered when it lands; or { team, label, trust, login } (trust "approve" by default)
@@ -2254,6 +2266,8 @@ batch_max = 16            # finished branches waiting for the merge go in togeth
 max_unmerged = 32         # past this many finished tasks waiting for the merge, each half batch more holds a slot; 0 = off
 before_start = ""         # a command that must pass before any session starts (a display, a device)
 not_attempt = ""          # regex on a branch's last commit subject ({id}): a phase, not the run's one try
+retries = 2               # a session that left its work uncommitted (leftover/<ID>): back in the pool this many
+                          # times, the brief starting from that branch; then blocked under Needs you
 shared_files = []         # files nearly every task names; not counted as an overlap
 joinable = []             # globs of record-per-line files a conflict may be joined in (TODO.md, DONE.md merge by task)
 fix_merges = true
@@ -2272,7 +2286,11 @@ main_clean = "auto"       # daily clean-up command in the main checkout; "auto" 
 proc_max_gb = "auto"      # a process of the run's resident past this is killed; "auto": a quarter of RAM; 0 = never
 min_free_mem_gb = 4       # under this much memory available: the run's biggest process is killed, no new session starts; 0 = never
 slot_clean = ""           # a project's own clean, run instead of the trim and the full git clean -ffdXq
-command_timeout = 3600    # s the gate, a retest, a hook (join, before_start, on_exit) or `done`'s gate may run: past it, failed
+command_timeout = 3600    # s a retest, a hook (join, before_start, on_exit) or `done`'s gate may run: past it, failed
+idle_timeout = 900        # s a merge gate or fix session may go with no output and no CPU before it is stopped as hung (0: off)
+gate_timeout = 14400      # s a merge gate may run in all, however busy (backstop)
+fix_timeout = 7200        # s a fix or repair session may run in all, however busy (backstop)
+stall = 1200              # s a task session may sit at a prompt, or with a tool using no CPU, before it is stalled
 needs_order = "newest"    # what waits on a person (Needs you): newest first; "oldest" first; "plan": TODO.md's order
 needs_digest = 9          # the hour the daily Needs you digest starts (a card with Take all recommended, one push); "off"
 
@@ -2594,9 +2612,9 @@ Renamed or folded in 0.58.0 (the config trim):
 Folded or fixed by the settings cut (F166, unreleased):
 
 - `[run] comment_policy` is ignored: write its wording in `prompt_extra`.
-- `[run] idle`, `[run] stall`, `[run] pause`, `[run] fix_timeout`, `[run] control_idle_quick`,
+- `[run] idle`, `[run] stall`, `[run] pause`, `[run] control_idle_quick`,
   `[run] control_idle_talked` and `[run] merge_ahead` are fixed
-  (30 s, 1200 s, 60 s, 1800 s, 5 min, 12 h, on); a file that sets one is ignored. `run --idle`, `--stall` and `--pause`
+  (30 s, 1200 s, 60 s, 5 min, 12 h, on); a file that sets one is ignored. `run --idle`, `--stall` and `--pause`
   still set one run.
 - `[run] control_open` is fixed: its phrases are the built-in ones.
 - `[run] model` and `[run] fix_model` moved to `[models] code` and `fix`.

@@ -26,7 +26,8 @@ LABEL = 'OUTCOME'
 PREFIX = 'outcome-'
 RESULT_FLAGS = ('fixed', 'partial', 'not-possible')
 BY = ('person', 'device', 'runner')
-REPRODUCED = ('yes', 'no')
+REPRODUCED = ('yes', 'no', 'obvious')  # F776: obvious, a plain code fix that needs no recreation
+STILL_BROKEN = 'Still broken'  # F776: the person tried it and the bug is still there: the task comes back
 ANSWERS = ('Accept as is', "Queue the journal's next idea", 'Drop the bug')
 HAND = 'by-hand'  # the one 'Try these by hand' list: outcome-by-hand
 HAND_TITLE = 'Try these by hand'
@@ -35,22 +36,50 @@ EXCERPT = 6
 CLOSE = 'Close, it is fine'  # F673: the buttons the card shows; ANSWERS stay the stored option keys
 QUEUE = 'Queue: '
 DROP = 'Drop the bug'
+FIX = 'Fix it'  # F712: first, so the main (highlighted) button, no '(recommended)' text; queues a follow-up fix task after the source task
+FIX_ANSWER = 'Fix it'
+FINE = 'It is fine'  # F746: a skipped-check-only card's buttons say what happens; no Fix it, nothing failed
+CHECK_TASK = 'Queue a task to check it'
+
+
+def check_only(r: dict) -> bool:
+    """F746: an outcome whose only news is a skipped check: nothing failed, nothing left behind."""
+    return r.get('result') == 'check skipped' and bool(r.get('checks')) and not r.get('leftover')
+
+
+def check_title(r: dict) -> str:
+    """F746: a skipped-check card's title names what to look at, not the task's did line."""
+    checks = [c for c in r.get('checks') or [] if c]
+    more = f' (and {len(checks) - 1} more)' if len(checks) > 1 else ''
+    return f'Check: {checks[0]}{more}' if checks else ''
 
 
 def buttons(tid: str, r: dict) -> list[str]:
     """F673: the outcome card's buttons: close; queue the journal's next idea, named, when there is one; drop, on a
     bug (B) task only."""
     idea = ' '.join((r.get('idea') or '').split())
-    return [CLOSE] + ([QUEUE + idea] if idea else []) + ([DROP] if is_bug(tid) else [])
+    if check_only(r):  # F746
+        return [FINE, CHECK_TASK] + ([QUEUE + idea] if idea else [])
+    fix = [] if r.get('result') == NOT_REPRODUCED else [FIX]  # F720: no 'Fix it' where nothing was found wrong
+    still = [STILL_BROKEN] if r.get('result') == NOT_REPRODUCED else []  # F776: the person tried it: still there
+    return fix + still + [CLOSE] + ([QUEUE + idea] if idea else []) + ([DROP] if is_bug(tid) else [])
 
 
 def answer_of(said: str) -> str:
     """F673: the stored answer a button means ('' when none): old and new button names alike."""
     s = said.strip().casefold()
-    if s == CLOSE.casefold():
+    if s == FIX.casefold():
+        return FIX_ANSWER
+    if s == CHECK_TASK.casefold():  # F746
+        return CHECK_TASK
+    if s in (CLOSE.casefold(), FINE.casefold()):
         return ANSWERS[0]
+    if s == HAND_ANSWER.casefold():  # B1055: the by-hand list's one button
+        return HAND_ANSWER
     if s.startswith(QUEUE.strip().casefold()) or s == ANSWERS[1].casefold():
         return ANSWERS[1]
+    if still_broken(said):  # F776 (after Queue: an idea may say 'again')
+        return STILL_BROKEN
     return next((a for a in ANSWERS if a.casefold() == s), '')
 
 
@@ -105,13 +134,20 @@ def refusal(tid: str, result=None, skipped=(), by=(), filed=None, next=None, rep
         return (f'{prog}: a partial result says what is left: --filed <the follow-up ids you filed with plan add> '
                 f'or --next "<the next idea>". Nothing ticked.')
     if reproduced is not None and reproduced not in REPRODUCED:
-        return f'{prog}: --reproduced takes yes|no, not {reproduced!r}. Nothing ticked.'
+        return f'{prog}: --reproduced takes {"|".join(REPRODUCED)}, not {reproduced!r}. Nothing ticked.'
     if reproduced is not None and not is_bug(tid):
         return f'{prog}: --reproduced is for a bug (B) task; {tid} is not one: leave it out. Nothing ticked.'
+    if reproduced is None and is_bug(tid) and not blocked:  # F776: a bug fix shows it failed before, or says why not
+        return (f'{prog}: {tid} is a bug task: say whether a check failed on the main branch the way the person saw it: '
+                f'--reproduced yes (it failed before and passes now), --reproduced obvious (a plain code fix, nothing '
+                f'the person saw to recreate), or --reproduced no with --skipped-check "<the outcome to try>" --by '
+                f'device|person (it stays under Needs you until the person confirms it). Nothing ticked.')
     return None
 
 
 def needs_person(o: dict) -> bool:
+    if o.get('result') == NOT_REPRODUCED and not (o.get('next') or o.get('checks') or o.get('leftover')):
+        return False  # F720: nothing found wrong and nothing left: a Landed line only
     return bool(o.get('result', 'fixed').lower() != 'fixed' or o.get('checks') or o.get('leftover'))
 
 
@@ -128,6 +164,10 @@ def question(tid: str, title: str, o: dict) -> str:
 
 def summary(o: dict) -> str:
     parts = [] if o['result'] in ('fixed', 'check skipped', 'not reproduced') else [f'Ended {o["result"]}']
+    left = o.get('next') or ('filed as ' + ', '.join(o['filed']) if o.get('filed') else '')
+    if parts and left:  # F720: the headline says what is left, not only how it ended
+        parts = [f'Left to do: {left}' if o['result'] == 'partial' else f'Not possible; left to do: {left}'
+                 if o['result'] == 'not possible' else f'Ended {o["result"]}; left to do: {left}']
     if o['result'] == 'not reproduced':  # F648
         parts.append('bug never reproduced: try the fix')
     parts += [f'not checked: {c}' if c else 'a check not run' for c in o.get('checks') or []]  # F673
@@ -135,6 +175,21 @@ def summary(o: dict) -> str:
         parts.append(f'left behind: {o["leftover"]}')
     s = '; '.join(parts)
     return s[:1].upper() + s[1:]
+
+
+def next_try(title, tid):
+    """B1081: the 'Next try at <title> (<id>): ' head of a follow-up's text, never stacking an earlier one's."""
+    t = (title or tid).strip()
+    while True:
+        m = re.match(r'Next try at (.*) \([A-Z]+\d+[a-z]*\):\s*(.*)$', t, re.S)
+        if m:
+            t = m.group(1).strip()
+            continue
+        m = re.match(r'Next try at\s+(.*)$', t, re.S)
+        if not m:
+            break
+        t = m.group(1).strip()
+    return f'Next try at {t or tid} ({tid}): '
 
 
 def keep(c, tid: str, o: dict, title: str = '', journal: str = '', link: str = '', files=(),
@@ -147,7 +202,7 @@ def keep(c, tid: str, o: dict, title: str = '', journal: str = '', link: str = '
     idea = o.get('next') or ''
     kind = re.match(r'[A-Z]+', tid)
     kind = kind.group(0) if kind and kind.group(0) in ('B', 'F', 'C', 'T', 'D') else 'B'
-    text = f'Next try at {title} ({tid}): ' + (idea or f'another way, after it ended {o["result"]}')
+    text = next_try(title, tid) + (idea or f'another way, after it ended {o["result"]}')
     if files:
         text += f' | files: {", ".join(files)}'
     q = question(tid, title, o)
@@ -159,6 +214,7 @@ def keep(c, tid: str, o: dict, title: str = '', journal: str = '', link: str = '
         option_tasks.store(q, opts, f'outcome-{tid}', root=c.notes(option_tasks.DIR, 'x').parent, item=item_id(tid))
     f = _file(c, tid)
     f.write_text(json.dumps({**o, 'asked': title, 'journal': excerpt, 'link': link, 'idea': idea, 'question': q, 'said': said,
+                             'files': list(files or ()),
                              'at': time.time(), 'shelved': False}), encoding='utf-8')
     return f
 
@@ -196,11 +252,95 @@ def _hand_summary(rows) -> str:
     return f'{len(rows)} check{"s" if len(rows) != 1 else ""} to try by hand'
 
 
+# --- F747: a by-hand check a configured [run.tools] entry can run is the agent's; the rest are grouped by device ---
+DEVICES = (('iPhone', r'iphone|\bios\b'), ('iPad', r'ipad'), ('Android phone', r'android'), ('Phone', r'phone'),
+           ('TV', r'\btv\b'), ('Watch', r'watch'), ('Car', r'\bcar\b'), ('Printer', r'printer'))
+BY_EYE = 'Anywhere'
+
+
+def _tool_words(name: str, t: dict) -> list[str]:
+    words = [name, re.sub(r'\d+$', '', name), str((t or {}).get('label') or '')]
+    return [w.strip().lower() for w in words if len(w.strip()) >= 3]
+
+
+def tool_for(check: str, tools: dict | None) -> str:
+    """F747: the [run.tools] entry (its label, else its name) whose name or label the check names; '' when none."""
+    low = (check or '').lower()
+    for name, t in (tools or {}).items():
+        if any(re.search(rf'(?<!\w){re.escape(w)}(?!\w)', low) for w in _tool_words(name, t if isinstance(t, dict) else {})):
+            return str((t or {}).get('label') or name) if isinstance(t, dict) else name
+    return ''
+
+
+def device_of(check: str, tools: dict | None = None) -> str:
+    """F747: the device heading a by-hand check goes under: a configured tool, a kind of device, else Anywhere."""
+    if got := tool_for(check, tools):
+        return got
+    return next((d for d, rx in DEVICES if re.search(rx, check or '', re.I)), BY_EYE)
+
+
+def _tools(c) -> dict:
+    try:
+        t = c.run.get('tools') or {}
+    except AttributeError:
+        t = {}
+    return t if isinstance(t, dict) else {}
+
+
+RAN = re.compile(r'\b(ran it|ran with|ran the|it passe[sd]|passes|passed|ran and)\b', re.I)
+AGENT_CAN = re.compile(r'screenshot|\bbrowser|chromium|headless|\bdesktop\b|any machine|local server|\bcurl\b', re.I)
+FILED_IN = re.compile(r'\b(?:filed(?: as)?|moved (?:on)?to|split (?:in)?to|follow-?up)[:\s]+((?:[A-Z]{1,2}\d+[a-z]?(?:\s*(?:,|and)\s*)?)+)')
+
+
+def filed_in(message: str, tid: str = '') -> list[str]:
+    """F772: task ids the done message names as filed or moved to ('filed B4', 'variations moved to F22')."""
+    out = []
+    for m in FILED_IN.finditer(message or ''):
+        out += [i for i in re.findall(r'[A-Z]{1,2}\d+[a-z]?', m.group(1)) if i != tid]
+    return list(dict.fromkeys(out))
+
+
+def tool_refusal(skipped, by, tools: dict | None, prog: str = 'done') -> str | None:
+    """F747: why `done` refuses a --by person|device check that a configured [run.tools] entry can run; None when
+    none can, or the check says it was tried there. F772: also refuses a check its own words say was run or passed,
+    and a by-hand check an agent can do here (a screenshot, a browser, any machine)."""
+    for ch, b in zip(skipped or (), by or ()):
+        if RAN.search(ch or ''):
+            return (f'{prog}: --skipped-check {ch!r}: its words say the check was run. A check you ran is not '
+                    f'skipped: drop this --skipped-check (and its --by). Nothing ticked.')
+        if b in ('person', 'device') and AGENT_CAN.search(ch or '') and device_of(ch, tools) == BY_EYE:
+            return (f'{prog}: --skipped-check {ch!r} --by {b}: an agent can do this here (run shot, a headless '
+                    f'browser, a local server): do it yourself. Only steps that need a real device or a person go '
+                    f'on the by-hand list. Nothing ticked.')
+        if b in ('person', 'device') and (tool := tool_for(ch, tools)) and not re.search(r'\btried\b', ch, re.I):
+            return (f'{prog}: --skipped-check {ch!r} --by {b}: this machine has the shared tool {tool} ([run.tools]), '
+                    f'which can run it. Run the check there yourself; if it truly cannot, say what you tried: '
+                    f'--skipped-check "<check>: tried {tool}, <why it could not>". Nothing ticked.')
+    return None
+
+
+def hand_groups(rows, tools: dict | None = None) -> list[tuple[str, list[str]]]:
+    """F747: [(device heading, [its checks in plain words])], in first-seen order."""
+    from agent_runner.outcome_triage import plain
+    out: dict[str, list[str]] = {}
+    for _t, title, ch in rows:
+        out.setdefault(device_of(ch, tools), []).append(f'{plain(title)}: {plain(ch)}')
+    return list(out.items())
+
+
+def hand_hint(rows, tools: dict | None = None) -> str:
+    """F747: the one line the closed by-hand card shows: how many checks, on which devices."""
+    groups = hand_groups(rows, tools)
+    return _hand_summary(rows) + ': ' + ', '.join(f'{len(chs)} {"on " + d if d != BY_EYE else "anywhere"}'
+                                                  for d, chs in groups)
+
+
 def detail(c, tid: str) -> str:
     """What the item says in full: what the task asked, its outcome, the journal's first lines and link."""
     if tid == HAND:
         rows = by_hand(c)
-        return '\n'.join([f'{HAND_TITLE}:'] + [f'  {t} {title}: {ch}' for t, title, ch in rows]) if rows else ''
+        return '\n'.join([f'{HAND_TITLE}:'] + [x for d, chs in hand_groups(rows, _tools(c))
+                                               for x in [f'  {d}:'] + [f'    {ch}' for ch in chs]]) if rows else ''
     r = _read(c, tid)
     if not r:
         return ''
@@ -213,6 +353,23 @@ def detail(c, tid: str) -> str:
     return '\n'.join(out)
 
 
+def whole_title(rest: str) -> str:
+    """B1053: a task's line, after its id, whole for the open card: without its ` | ` fields, noisy asides, bold
+    and quote marks, but not cut at a width or its first sentence (a view with one line shortens it itself)."""
+    t = plan_concepts._drop_asides(rest.split(' | ')[0])
+    t = re.sub(r"[*`\"“”‘’]|(?<!\w)'|'(?!\w)", '', t)
+    return re.sub(r' ([,.;:])', r'\1', ' '.join(t.split())).strip(' ,;:—-')
+
+
+def whole_titles(*paths) -> dict[str, str]:
+    """{id: its `whole_title`} from the plan files `paths`; a later file's line wins."""
+    out = {}
+    for f in paths:
+        for _, _, tid, rest, _ in P.iter_tasks(P.lines(f)):
+            out[tid] = whole_title(rest)
+    return out
+
+
 def asks(c=None, all: bool = False) -> list[tuple]:
     """The landed outcome items as Needs you items, in `ready.asks`'s shape, and the one 'Try these by hand' list."""
     c = c or S.C
@@ -222,21 +379,28 @@ def asks(c=None, all: bool = False) -> list[tuple]:
         if not files:
             return []
         from agent_runner.ready import _ticked
-        done, titles = _ticked(c), plan_concepts.titles(c.done, c.todo, width=200)
+        done, titles = _ticked(c), whole_titles(c.done, c.todo)  # B1053: whole, the open card shows it
     except (OSError, SystemExit, AttributeError):
         return []
+    try:  # F735: what the runner handles itself never reaches Needs you; an old backlog is cleared the same way
+        from agent_runner import outcome_triage
+        outcome_triage.settle_backlog(c, files, done)
+        files = sorted(c.notes('outcome', 'x').parent.glob('*.json'))
+    except Exception:  # noqa: BLE001 - settling never breaks the listing
+        pass
     out = []
     for f in files:
         tid, r = f.stem, _read(c, f.stem)
         if not r or tid not in done or (r.get('shelved') and not all):
             continue
         at = r.get('at') or 0
-        out.append((LABEL, item_id(tid), '', summary(r), r.get('link') or '', titles.get(tid, r.get('asked') or tid),
+        title = check_title(r) if check_only(r) else titles.get(tid, r.get('asked') or tid)  # F746
+        out.append((LABEL, item_id(tid), '', summary(r), r.get('link') or '', title,
                     bool(r.get('shelved')), dt.datetime.fromtimestamp(at).strftime('%Y-%m-%d %H:%M') if at else ''))
     hand, rows = _read(c, HAND), by_hand(c, done)
     if rows and (all or not hand.get('shelved')):
         at = max((r.get('at') or 0) for r in (hand.get('items') or {}).values())
-        out.append((LABEL, item_id(HAND), '', _hand_summary(rows), '', HAND_TITLE, bool(hand.get('shelved')),
+        out.append((LABEL, item_id(HAND), '', hand_hint(rows, _tools(c)), '', HAND_TITLE, bool(hand.get('shelved')),
                     dt.datetime.fromtimestamp(at).strftime('%Y-%m-%d %H:%M') if at else ''))
     return out
 
@@ -258,7 +422,20 @@ def said(c, tid: str, r: dict | None = None) -> str:
     except (OSError, AttributeError):
         text = ''
     r = _read(c, tid) if r is None else r
-    return ' '.join((text or r.get('did') or r.get('said') or '').split())
+    return ' '.join(said_text(c, tid, r, text).split())
+
+
+def said_text(c, tid: str, r: dict | None = None, text: str | None = None) -> str:
+    """B1086: `said`'s words as written, lines and markdown kept (the report the card renders)."""
+    if text is None:
+        try:
+            from agent_runner.done_writeup import logged_writeup, writeup_file
+            f = writeup_file(c, tid)
+            text = (f.read_text(encoding='utf-8') if f.exists() else '').strip() or logged_writeup(c, tid)
+        except (OSError, AttributeError):
+            text = ''
+    r = _read(c, tid) if r is None else r
+    return (text or r.get('did') or r.get('said') or '').strip()
 
 
 def card(c, tid: str) -> dict:
@@ -268,12 +445,21 @@ def card(c, tid: str) -> dict:
         rows = by_hand(c)
         if not rows:
             return {}
-        return {'summary': _hand_summary(rows), 'said': '', 'idea': '', 'options': [HAND_ANSWER],
-                'checks': [f'{title} ({t}): {ch}' for t, title, ch in rows]}
+        groups = hand_groups(rows, _tools(c))  # F747: under device headings, the hint first
+        return {'summary': hand_hint(rows, _tools(c)), 'said': '', 'idea': '', 'options': [HAND_ANSWER],
+                'checks': [x for d, chs in groups for x in [f'{d}:'] + chs],
+                'groups': [{'heading': d, 'checks': chs} for d, chs in groups]}
     r = _read(c, tid)
     if not r:
         return {}
-    return {'summary': summary(r), 'said': said(c, tid, r), 'idea': r.get('idea') or '', 'options': buttons(tid, r)}
+    from agent_runner import outcome_report  # B1086: a short summary on the card, the whole report rendered
+    text = said_text(c, tid, r)
+    out = {'summary': summary(r), 'said': outcome_report.short(text), 'idea': r.get('idea') or '', 'options': buttons(tid, r)}
+    if check_only(r):  # F746
+        out['title'] = check_title(r)
+    if outcome_report.needs_details(text):
+        out['report'] = outcome_report.to_html(text)
+    return out
 
 
 def close(oid: str, c=None, answer: str = '') -> str:
@@ -288,7 +474,17 @@ def close(oid: str, c=None, answer: str = '') -> str:
         _file(c, HAND).write_text(json.dumps(r), encoding='utf-8')
         return f'{oid}: closed; its checks are tried'
     queued = []
-    if answer_of(answer) == ANSWERS[1]:
+    if answer_of(answer) == STILL_BROKEN:  # F776: the bug the person saw is still there: the task comes back
+        added = fix(c, tid, r, still_argv(tid, r, answer))
+        if not added:
+            return f'{oid}: the reopened task could not be queued; the card stays'
+        queued = [added]
+    elif answer_of(answer) in (FIX_ANSWER, CHECK_TASK):
+        added = fix(c, tid, r, check_argv(tid, r) if answer_of(answer) == CHECK_TASK else None)
+        if not added:  # the card stays, so the tap is not lost
+            return f'{oid}: the fix task could not be queued; the card stays'
+        queued = [added]
+    elif answer_of(answer) == ANSWERS[1]:
         try:
             from agent_runner import option_tasks
             root = c.notes(option_tasks.DIR, 'x').parent
@@ -301,9 +497,63 @@ def close(oid: str, c=None, answer: str = '') -> str:
     except Exception:  # noqa: BLE001 - the item closes whatever the stored options do
         pass
     _file(c, tid).unlink(missing_ok=True)
+    if queued and answer_of(answer) == STILL_BROKEN:
+        return f'{oid}: closed; still broken, {tid} is back as {queued[0]}'
+    if queued and answer_of(answer) == FIX_ANSWER:
+        return f'{oid}: closed; the fix {queued[0]} is queued'
+    if queued and answer_of(answer) == CHECK_TASK:
+        return f'{oid}: closed; the check {queued[0]} is queued'
     if queued:
         return f'{oid}: closed; the next try is queued'
     return f'{oid}: closed (accepted as is, or dropped)'
+
+
+def fix_text(tid: str, r: dict) -> str:
+    """F712: the follow-up fix task's text: what was seen and what to check, from the outcome."""
+    seen = summary(r) if r.get('result') else ''
+    parts = [f'Finish what {tid} left: the result is still wrong.']  # F720: not 'Fix <title>', which can read 'Fix Fix …'
+    if seen:
+        parts.append(f'Seen: {seen}.')
+    if r.get('did') or r.get('said'):
+        parts.append(f'The agent said: {" ".join((r.get("did") or r.get("said")).split())}.')
+    checks = [ch for ch in r.get('checks') or [] if ch]
+    if checks:
+        parts.append('Check: ' + '; '.join(checks) + '.')
+    if r.get('idea'):
+        parts.append(f'Idea: {r["idea"]}.')
+    if r.get('link'):
+        parts.append(f'Journal: {r["link"]}.')
+    return ' '.join(parts)
+
+
+def fix_argv(tid: str, r: dict) -> list[str]:
+    """F712: `plan add` arguments of the fix task: a bug (B) task after the source task, on its files."""
+    out = ['B', fix_text(tid, r), '--after', tid]
+    if r.get('files'):
+        out += ['--files', ','.join(r['files'])]
+    return out
+
+
+_plan_add = None  # tests swap in a fake `plan add`
+
+
+def check_argv(tid: str, r: dict) -> list[str]:
+    """F746: `plan add` arguments of the task that runs the checks `tid` skipped."""
+    checks = '; '.join(ch for ch in r.get('checks') or [] if ch)
+    out = ['T', f'Run the checks {tid} skipped: {checks}. Check: {checks}', '--after', tid]
+    return out + (['--files', ','.join(r['files'])] if r.get('files') else [])
+
+
+def fix(c, tid: str, r: dict, argv: list[str] | None = None) -> str:
+    """F712: queue the follow-up fix task (F746: or `argv`'s task); its id ('' when refused)."""
+    add = _plan_add
+    if add is None:
+        from agent_runner import option_tasks
+        add = option_tasks._plan_add
+    try:
+        return add(argv or fix_argv(tid, r)) or ''
+    except (SystemExit, Exception):  # noqa: BLE001 - the card closes whatever plan add says
+        return ''
 
 
 def shelve(oid: str, on: bool = True, c=None) -> str:
@@ -315,10 +565,61 @@ def shelve(oid: str, on: bool = True, c=None) -> str:
     return oid
 
 
+def land(c, tid: str, o: dict, message: str = '') -> None:
+    """F720: every task's one-line result (--did, else the commit subject) for the Landed list, buttons or not."""
+    did = o.get('did') or re.sub(rf'^\s*{re.escape(tid)}\b[:\s]*', '', (message or '').strip().partition('\n')[0]).strip()
+    try:
+        c.notes('outcome-landed', f'{tid}.json').write_text(
+            json.dumps({'did': did, 'result': o.get('result') or 'fixed', 'at': time.time()}), encoding='utf-8')
+    except (OSError, AttributeError):
+        pass
+
+
+def landed_did(c, tid: str) -> str:
+    """F720: the one-line result `land` kept for `tid` ('' when none)."""
+    try:
+        return str(json.loads(c.notes('outcome-landed', f'{tid}.json').read_text(encoding='utf-8')).get('did') or '')
+    except (OSError, ValueError, AttributeError):
+        return ''
+
+
+CI = re.compile(r'\bCI\b|github actions|\bworkflow\b|actions run', re.I)
+
+
+def route_runner_checks(c, tid: str, o: dict) -> tuple[dict, list[str]]:
+    """F745: `o` without the --by runner checks the runner handles itself, and what it said about them. A check
+    that is CI on GitHub is left to [run] ci_watch after the merge; a check that needs later work goes onto the
+    follow-up this `done` files (--filed: noted on the first, else written into --next). Only the rest asks."""
+    o, said, left = dict(o), [], []
+    filed = list(o.get('filed') or [])
+    for ch in o.get('checks') or []:
+        if CI.search(ch):
+            said.append(f'left to CI after the merge: {ch}')
+            continue
+        if filed:
+            try:
+                P.note(filed[0], f'also check what {tid} skipped: {ch}', todo=c.todo)
+                said.append(f'moved onto {filed[0]}: {ch}')
+                continue
+            except (OSError, SystemExit, AttributeError, ValueError, IndexError):
+                pass
+        elif o.get('next'):
+            o['next'] = f'{o["next"]}; also check: {ch}'
+            said.append(f'moved onto the next try: {ch}')
+            continue
+        left.append(ch)
+    o['checks'] = left
+    if o.get('result') == 'check skipped' and not left:
+        o['result'] = 'fixed'
+    return o, said
+
+
 def on_done(c, tid: str, message: str = '', o: dict | None = None) -> str:
     """`done`'s hook: `o` the outcome from its flags (`from_flags`); keep its item when it needs a person, and its
     by-hand checks on the one list; the line to print, '' for fixed. `message` gives only the card's fallback line."""
     o = dict(o or from_flags())
+    if named := filed_in(' '.join(x for x in (message, o.get('did') or '', o.get('next') or '') if x), tid):  # F772
+        o['filed'] = list(dict.fromkeys(list(o.get('filed') or []) + named))
     title = tid
     try:
         title = plan_concepts.titles(c.done, c.todo, width=200).get(tid, tid)
@@ -332,18 +633,21 @@ def on_done(c, tid: str, message: str = '', o: dict | None = None) -> str:
             pass
     if is_bug(tid) and o.get('reproduced') == 'no' and o['result'] in ('fixed', 'check skipped'):  # F648
         o['result'] = NOT_REPRODUCED
-    said_hand = ''
+    o, routed = route_runner_checks(c, tid, o)  # F745
+    land(c, tid, o, message)
+    said_hand = '; '.join(routed)
     if o.get('by_hand'):
         try:
             keep_by_hand(c, tid, o['by_hand'], title)
-            said_hand = f'{len(o["by_hand"])} by-hand check(s) go on {item_id(HAND)} once {tid} lands'
+            said_hand = '; '.join(x for x in (said_hand, f'{len(o["by_hand"])} by-hand check(s) go on {item_id(HAND)} once {tid} lands') if x)
         except (OSError, AttributeError):
             pass
     if not needs_person(o):
         if said_hand:
             try:
                 c.notes('outcome-history', f'{tid}.json').write_text(
-                    json.dumps({**o, 'why': f'its by-hand checks are on the {HAND_TITLE.lower()} list',
+                    json.dumps({**o, 'why': f'its by-hand checks are on the {HAND_TITLE.lower()} list' if o.get('by_hand')
+                                else 'its skipped checks are left to CI or a follow-up',
                                 'at': time.time()}), encoding='utf-8')
             except (OSError, AttributeError):
                 pass
@@ -384,6 +688,39 @@ def is_bug(tid: str) -> bool:
     return bool(re.match(r'B\d', tid or ''))
 
 
+# --- F776: a person's 'still broken' reply brings the task back, with what they said ---
+_STILL = re.compile(r"\b(still (broken|there|happens|wrong|fails|failing|the same)|again|did ?n[o']t (fix|work|help)"
+                    r"|not fixed|no change|same bug)\b", re.I)
+
+
+def still_broken(said: str) -> bool:
+    """F776: the person's reply says the fix did not reach them (the button, or words like 'still broken')."""
+    s = ' '.join((said or '').split())
+    return s.casefold() == STILL_BROKEN.casefold() or bool(_STILL.search(s))
+
+
+def still_text(tid: str, r: dict, said: str = '') -> str:
+    """F776: the reopened task's text: the old task, what the person said, and that its check must explain the miss."""
+    title = ' '.join((r.get('title') or '').split())
+    parts = [f'Still broken after {tid}{f" ({title})" if title else ""}: the person tried it and the bug is still there.']
+    s = ' '.join((said or '').split())
+    if s and s.casefold() != STILL_BROKEN.casefold():
+        parts.append(f'They said: "{s}".')
+    if r.get('did') or r.get('said'):
+        parts.append(f'{tid} did: {" ".join((r.get("did") or r.get("said")).split())}.')
+    if r.get('link'):
+        parts.append(f'Journal: {r["link"]}.')
+    parts.append(f'First say why {tid}\'s check missed it, then make a check that fails on the main branch the way '
+                 f'the person saw it, on the target they named, and fix it.')
+    return ' '.join(parts)
+
+
+def still_argv(tid: str, r: dict, said: str = '') -> list[str]:
+    """F776: `plan add` arguments of the reopened task: a bug (B) task on the old task's files."""
+    out = ['B', still_text(tid, r, said), '--pri', 'high']
+    return out + (['--files', ','.join(r['files'])] if r.get('files') else [])
+
+
 # --- B954: a partial with a filed follow-up goes to the task's history ---
 def follow_ups(c, tid: str, filed=()) -> list[str]:
     """Tasks filed for what `tid` left undone: the `--filed` ids that are in the plan, and plan items split from `tid`
@@ -415,140 +752,6 @@ def history_only(c, tid: str, o: dict) -> str:
     return ''
 
 
-# --- B942: a release (V) task's post-merge check is the runner's, not a skipped check ---
-RELEASE_WAIT = 2 * 3600  # how long after the release task lands the release may take to show up
-_RELEASE_CHECK = re.compile(r'release (workflow|view)|gh release|release tag|the release$', re.I)
-
-
-def is_release(tid: str) -> bool:
-    return bool(re.match(r'V\d', tid or ''))
-
-
-def _pending_file(c, tid: str) -> Path:
-    return c.notes('outcome-release', f'{tid}.json')
-
-
-def split_release_checks(tid: str, o: dict) -> tuple[dict, list[str]]:
-    """A V task's skipped checks about the release itself (workflow, tag, gh release view) come out of `o`: the runner
-    checks them after the merge. Returns (the outcome left, the release checks taken out)."""
-    if not is_release(tid):
-        return o, []
-    rel = [ch for ch in o.get('checks') or [] if ch and _RELEASE_CHECK.search(ch)]
-    if not rel:
-        return o, []
-    left = [ch for ch in o['checks'] if ch not in rel]
-    res = o['result'] if o['result'] != 'check skipped' or left else 'fixed'
-    return {**o, 'checks': left, 'result': res}, rel
-
-
-def _gh(args: list[str], cwd=None) -> str:
-    import subprocess
-    try:
-        p = subprocess.run(['gh', *args], capture_output=True, text=True, timeout=60, cwd=cwd)
-        return p.stdout if p.returncode == 0 else ''
-    except (OSError, subprocess.SubprocessError):
-        return ''
-
-
-def _ts(s: str) -> float:
-    try:
-        return dt.datetime.fromisoformat((s or '').replace('Z', '+00:00')).timestamp()
-    except ValueError:
-        return 0.0
-
-
-def gh_release(since: float, cwd=None) -> tuple[str, str]:
-    """('ok', '') when a GitHub release was published since `since`; ('failed', <log>) when a workflow run started
-    since then failed; else ('pending', '')."""
-    try:
-        rel = json.loads(_gh(['release', 'view', '--json', 'publishedAt'], cwd) or '{}')
-    except ValueError:
-        rel = {}
-    if _ts(rel.get('publishedAt', '')) >= since - 300:
-        return 'ok', ''
-    try:
-        runs = json.loads(_gh(['run', 'list', '--limit', '10', '--json', 'databaseId,conclusion,createdAt,name'], cwd)
-                          or '[]')
-    except ValueError:
-        runs = []
-    for r in runs:
-        if _ts(r.get('createdAt', '')) >= since - 300 and r.get('conclusion') in ('failure', 'startup_failure') \
-                and re.search(r'release|publish', r.get('name') or '', re.I):
-            log = _gh(['run', 'view', str(r.get('databaseId')), '--log-failed'], cwd)
-            return 'failed', f'{r.get("name", "workflow")} failed:\n' + log[-4000:]
-    return 'pending', ''
-
-
-def release_fix_text(tid: str, title: str, log: str) -> str:
-    first = next((l.strip() for l in (log or '').splitlines()[1:] if 'error' in l.lower()), '')
-    why = (log or '').splitlines()[0] if log else 'no release appeared after the merge'
-    return (f'Fix the release of {title} ({tid}): {why}' + (f' ({first[:200]})' if first else '')
-            + '. Read the workflow\'s failure log (gh run view --log-failed), fix it and publish the release.')
-
-
-def check_releases(c, now: float | None = None, released=gh_release, add=None) -> list[str]:
-    """B942, after a V task lands: a release that exists clears its pending check, nothing filed; a failed release
-    workflow, or no release after RELEASE_WAIT, queues a B task to fix it with the failure log. Returns the ids queued."""
-    now = time.time() if now is None else now
-    if add is None:
-        from agent_runner.option_tasks import _plan_add as add
-    try:
-        files = sorted(c.notes('outcome-release', 'x').parent.glob('*.json'))
-        if not files:
-            return []
-        from agent_runner.ready import _ticked
-        done = _ticked(c)
-    except (OSError, SystemExit, AttributeError):
-        return []
-    filed = []
-    for f in files:
-        tid = f.stem
-        if tid not in done:
-            continue
-        try:
-            r = json.loads(f.read_text(encoding='utf-8'))
-        except (OSError, ValueError):
-            f.unlink(missing_ok=True)
-            continue
-        landed = r.setdefault('landed', now)
-        state, log = released(r.get('at') or landed)
-        if state == 'ok':
-            f.unlink(missing_ok=True)
-            continue
-        if state != 'failed' and now - landed < RELEASE_WAIT:
-            f.write_text(json.dumps(r), encoding='utf-8')
-            continue
-        text = release_fix_text(tid, r.get('title') or tid, log)
-        if log:
-            log_file = c.notes('outcome-release', f'{tid}.log')
-            log_file.write_text(log, encoding='utf-8')
-            text += f' Log: {log_file}'
-        new = add(['B', text, '--pri', 'high', '--force'])
-        f.unlink(missing_ok=True)
-        filed.append(new or tid)
-    return filed
-
-
-def pend_release(c, tid: str, title: str = '') -> Path:
-    """`done` of a V task: the runner checks its release once it lands (`check_releases`)."""
-    f = _pending_file(c, tid)
-    f.write_text(json.dumps({'at': time.time(), 'title': title or tid}), encoding='utf-8')
-    return f
-
-
-RELEASE_EVERY = 300
-
-
-def release_tick(c) -> None:
-    """Needs you's listing runs `check_releases` at most every RELEASE_EVERY seconds, and only with a release pending."""
-    try:
-        d = c.notes('outcome-release', 'x').parent
-        if not any(d.glob('*.json')):
-            return
-        stamp = d / '.checked'
-        if stamp.exists() and time.time() - stamp.stat().st_mtime < RELEASE_EVERY:
-            return
-        stamp.touch()
-        check_releases(c)
-    except Exception:  # noqa: BLE001 - a release check never breaks the listing
-        pass
+from agent_runner.outcome_release import (  # noqa: E402,F401 - C101: moved, re-exported
+    RELEASE_EVERY, RELEASE_WAIT, _RELEASE_CHECK, _gh, _pending_file, _ts, check_releases, gh_release, is_release,
+    pend_release, release_fix_text, release_tick, split_release_checks)

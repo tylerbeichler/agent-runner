@@ -616,7 +616,8 @@ def needs_rows(waiting, now: dt.datetime) -> tuple[list[dict], list[dict]]:
             needs[-1].update(options=easy, picks={o['name']: o.pop('send') for o in easy})
         if label == 'PITCH':  # F98
             from agent_runner import pitch
-            xs = [{'id': x['id'], 'title': x['title']} for x in pitch.changes_of(tid, state='waiting')]
+            xs = [{'id': x['id'], 'title': x['title'], 'key': x.get('key', '')}  # B1107: Approve sends the keys shown
+                  for x in pitch.changes_of(tid, state='waiting')]
             needs[-1].update(copy=U.concept_copy(tid), changes=xs, options=['Approve'] + [
                 f'Not {w}: {how}' for w in ['this'] + ([x['id'] for x in xs] if len(xs) > 1 else [])
                 for how in ('reopen', 'drop')])
@@ -628,6 +629,8 @@ def needs_rows(waiting, now: dt.datetime) -> tuple[list[dict], list[dict]]:
             needs[-1]['rows'] = [{'name': o['name'], 'line': o.get('line', ''), 'rec': o['rec']} for o in os_]  # F605
         if frame:
             needs[-1]['frame'] = frame  # F463: its card shows the options page framed
+        from agent_runner.ui_model_concept import concept_page_link
+        needs[-1].update(concept_page_link(needs[-1]))  # B1062: no copy: its link, or the republish offer
     shown_ids = {c['concept'] or c['id'] for c in concepts} | {c['id'] for c in concepts}
     framed = {n['frame'].split('/', 1)[1] for n in needs if n['id'] in shown_ids and str(n.get('frame', '')).startswith('concept/')}
     concepts += U.page_rows(shown_ids | framed,  # F582: a page framed in a concept's card is not a card again
@@ -802,4 +805,17 @@ def with_outcomes(rows: list[dict]) -> list[dict]:
     for r in rows:
         if r.get('id') and (w := outcome_words(r['id'])):
             r['outcome'] = w
+        if r.get('id'):  # F720: the Landed list's one-line result
+            from agent_runner import outcome
+            if d := outcome.landed_did(S.C, r['id']):
+                r['did'] = d
     return rows
+
+
+def stalled_why(queue: list[dict], st: dict | None, say: str) -> dict:
+    """B1136: why a run the pill calls Stalled starts nothing, when the scheduler's own tried set says it (see
+    retry_tried.stalled_why); {} for any other run."""
+    if say != 'Stalled':
+        return {}
+    from agent_runner import retry_tried
+    return retry_tried.stalled_why(queue, st)

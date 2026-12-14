@@ -11,7 +11,7 @@ function workNowIds(){
 const workUpNext=(qs,now)=>qs.filter(q=>q.release||q.placeholder||!now.has(q.id));
 /* F487 (concept K26, option A): every section folds; these start open, Parked closed */
 /* F686: On hold opens too: it shows alone */
-const WORK_OPEN={now:1,prs:1,upnext:1,goals:1,scheduled:1,landed:1,parked:1,sideneeds:1,sidegoals:1,sidewatchers:1};
+const WORK_OPEN={now:1,prs:1,upnext:1,goals:1,scheduled:1,landed:1,parked:1,sidelanded:1,sidegoals:1,sidewatchers:1};
 const workIsOpen=k=>{const o=(S.workOpen||{})[k];return o===undefined?!!WORK_OPEN[k]:!!o};
 /* F696 (concept K47, option A): the folds a person set are remembered over a reload (only theirs: Needs you never folds by itself) */
 if(typeof store!=='undefined'&&!S.workOpen)try{S.workOpen=JSON.parse(store.get('workOpen')||'{}')}catch(e){S.workOpen={}}
@@ -47,7 +47,7 @@ function workFold(k,name,n,h){
 const WORK_ELSEWHERE=['goals','scheduled','parked','landed'];
 /* F691 (concept K46, option C): the right-hand column holds, under Goals and Watchers (workside), these sections
    (workrail): on a phone they stand under the shown section, in the one column */
-const WORK_RAIL=['landed','needs','parked','scheduled'];  // F696: Done, Needs you, On hold, then the other lists
+const WORK_RAIL=['landed','parked','scheduled'];  // F696: Done, On hold, then the other lists (F714: Needs you has its own menu)
 /* F691: Work's row of add buttons, under the run bar; the goal and watcher text boxes open under it */
 const workAddRow=()=>`<div class="chips workadds" role="group" aria-label="Add"><button class="chip" data-about="new">${I.plus}Task</button><button class="chip" data-about="newconcept">${I.plus}Concept</button><button class="chip" data-watch="open">${I.plus}Watcher</button><button class="chip" data-goal="open">${I.plus}Goal</button></div>${typeof goalFormHTML==='function'?goalFormHTML('work'):''}${typeof watcherFormHTML==='function'?watcherFormHTML():''}`;
 /* F696: a goal's progress: how many of its tasks have landed */
@@ -65,7 +65,7 @@ function workSide(land){
 function workHTML(qs,pk,sh,shOb){
   histAsk();
   const use=S.snap.usage||[], ms=mergeRows(S.snap), ws=slots().filter(s=>s.state!=='merging'&&s.task), now=workNowIds();
-  const up=workUpNext(qs,now), land=histLanded(S.snap), badge=slotBadge(S.snap,ws.length);
+  const up=workUpNext(qs,now), land=histDone(S.snap), badge=slotBadge(S.snap,ws.length);
   const nowRows=ws.map(slotRow).join('')+ms.map(mergeRow).join('');
   const meters=use.length?card(use.map(u=>meterHTML({name:u.name,pct:u.pct,said:u.pct+'%'})).join(''),'','data-k="usage"'):'';
   const parked=pk.length||sh.length||shOb?shOb+workList('parked',[...pk.map(q=>parkedCard(q)),...sh.map(q=>shelvedCard(q))]):'';  // F696: 5 rows, then Show all
@@ -76,14 +76,14 @@ function workHTML(qs,pk,sh,shOb){
     typeof scheduledCard==='function'&&(S.snap.scheduled||[]).length&&(sr=>['scheduled','Scheduled',sr.length,scheduledCard(sr)||emptyCard('Nothing is scheduled.')])(scheduledRows()),  // F595
     ['parked','On hold',pk.length+sh.length,parked||emptyCard('Nothing is on hold.')],
     ['landed','Done',land.length,land.length?workList('landed',land.map(x=>histRow(x,'landed')),b=>card(b,'','data-k="landed"')):emptyCard('Nothing has landed yet.')]].filter(Boolean), secs=all.filter(s=>!WORK_ELSEWHERE.includes(s[0]));
-  const needs=S.snap.needs||[];
-  all.push(['needs','Needs you',needs.length,needs.length?workList('needs',needs.map((n,i)=>needCard(n,i))):emptyCard('Nothing needs you.')]);  // F696: in the second row, open unless the person folds it
   const rail=WORK_RAIL.map(k=>all.find(s=>s[0]===k)).filter(Boolean).map(([k,name,n,h])=>`<div class="workpart" data-part="${esc(k)}">${k==='scheduled'?`<div class="sec" id="workside-scheduled">${esc(name)} · ${n}<span class="ln"></span></div>${h}`:workFold('side'+k,name,n,h)}</div>`).join('');  // F696: Done, Needs you, On hold, Scheduled: each its own box, a row of them on a wide screen
-  const cur=secs.some(x=>x[0]===S.workJump)?S.workJump:nowRows?'now':'upnext';  // not kept: with none picked it follows whether an agent works
-  const jump=jumpBarHTML('work',secs.map(([k,name,n])=>[k,k==='now'&&badge?`${name} ${badge}`:name]),cur);  // the shown section's pill is marked (aria-current)
+  const pick=WORK_RAIL_JUMP.includes(S.workJump)?S.workPage:S.workJump;  // B1058: a Done or On hold chip scrolls, it keeps the shown section
+  const cur=secs.some(x=>x[0]===pick)?pick:nowRows?'now':'upnext';  // not kept: with none picked it follows whether an agent works
+  const railJ=WORK_RAIL_JUMP.filter(k=>all.some(s=>s[0]===k)).map(k=>[k,all.find(s=>s[0]===k)[1]]);  // B1058: Done and On hold chips scroll to the rail's boxes
+  const jump=jumpBarHTML('work',[...secs.map(([k,name,n])=>[k,k==='now'&&badge?`${name} ${badge}`:name]),...railJ],WORK_RAIL_JUMP.includes(S.workJump)?S.workJump:cur);  // the shown section's pill is marked (aria-current)
   const side=workSide(land);  // F690: Goals, then Watchers: on top on a phone; F696: two columns beside Running on a wide screen
-  return `${ttydLine()}<div class="workbar">${controlsCard()}${meters}</div>${workAddRow()}
-    <div class="workmain">${side}<div class="worksecs">${jump}${secs.map(([k,name,n,h,before,after])=>`<div class="workpart${k===cur?'':' workoff'}" data-part="${esc(k)}">${before||''}${workFold(k,k==='now'?'Running now':name,n,h)}${after||''}</div>`).join('')}</div>${rail?`<aside class="workrail" aria-label="Done, needs you, on hold and scheduled">${rail}</aside>`:''}</div>`;  // F696: every section drawn; a phone shows the picked one (.workoff hidden), a wide screen all  // F691: the rail under Goals and Watchers on wide screens, under the sections on a phone
+  return `${ttydLine()}${stalledHTML()}<div class="workbar">${controlsCard()}${meters}</div>${workAddRow()}
+    <div class="workmain">${side}<div class="worksecs">${jump}${secs.map(([k,name,n,h,before,after])=>`<div class="workpart" data-part="${esc(k)}">${before||''}${workFold(k,k==='now'?'Running now':name,n,h)}${after||''}</div>`).join('')}</div>${rail?`<aside class="workrail" aria-label="Done, on hold and scheduled">${rail}</aside>`:''}</div>`;  // F696: every section drawn; B1091: a phone too lists them all (no .workoff), so each chip has a head to scroll to  // F691: the rail under Goals and Watchers on wide screens, under the sections on a phone
 }
 document.addEventListener('click',e=>{
   const x=e.target.closest('[data-workfold]');if(!x)return;
@@ -93,7 +93,10 @@ document.addEventListener('click',e=>{
 });
 /* F680: a jump bar is shared: Work's and Settings'. Each names its prefix on the bar (data-barfor, Work's by default):
    its marked key, how to open a section's fold, and its heads' ids (<prefix>-<key>) */
-const JUMPS={work:{cur:()=>S.workJump||((document.querySelector('.workjump:not([data-barfor]) .chip.on')||{}).dataset||{}).workjump,mark:k=>{S.workJump=k},open:k=>{S.workOpen=S.workOpen||{};if(!workIsOpen(k))S.workOpen[k]=true}}};
+/* B1058: the rail's sections that get a chip (Done, On hold): their heads are work-side<key>, their folds side<key> */
+const WORK_RAIL_JUMP=['landed','parked'];
+const workJumpId=k=>WORK_RAIL_JUMP.includes(k)?'side'+k:k;
+const JUMPS={work:{cur:()=>S.workJump||((document.querySelector('.workjump:not([data-barfor]) .chip.on')||{}).dataset||{}).workjump,mark:k=>{S.workJump=k;if(!WORK_RAIL_JUMP.includes(k))S.workPage=k},open:k=>{const f=workJumpId(k);S.workOpen=S.workOpen||{};if(!workIsOpen(f))S.workOpen[f]=true},id:workJumpId,key:i=>WORK_RAIL_JUMP.includes(i.replace(/^side/,''))?i.replace(/^side/,''):i}};
 const jumpFor=bar=>(bar&&bar.dataset.barfor)||'work';
 /* the bar's HTML: secs are [key,name] */
 const jumpBarHTML=(p,secs,cur)=>`<div class="workjump"${p==='work'?'':` data-barfor="${p}"`} role="navigation" aria-label="Sections">${secs.map(([k,name])=>`<button class="chip${cur===k?' on':''}" data-workjump="${esc(k)}"${cur===k?' aria-current="true"':''}>${esc(name)}</button>`).join('')}</div>`;
@@ -103,9 +106,9 @@ document.addEventListener('click',e=>{
   const p=jumpFor(x.closest('.workjump')), J=JUMPS[p];if(!J)return;
   const k=x.dataset.workjump;J.mark(k);J.open(k);
   render(true);
-  const el=document.getElementById(p+'-'+k), box=el&&el.closest('.body');if(!box)return;
+  const id=p+'-'+(J.id?J.id(k):k), el=document.getElementById(id), box=el&&el.closest('.body');if(!box)return;
   const bar=box.querySelector('.workjump');
-  scrollGlide(box,b=>{const h=document.getElementById(p+'-'+k);return h?h.getBoundingClientRect().top-b.getBoundingClientRect().top+b.scrollTop-(bar?workBarBottom(b,bar):0)-8:b.scrollTop});  // BUG3: below the bar where it sticks, so the head is not under it
+  scrollGlide(box,b=>{const h=document.getElementById(id);return h?h.getBoundingClientRect().top-b.getBoundingClientRect().top+b.scrollTop-(bar?workBarBottom(b,bar):0)-8:b.scrollTop});  // BUG3: below the bar where it sticks, so the head is not under it
 });
 /* BUG3: the jump bar's own bottom, in the scroll box's frame: where its sticky top puts it, not a guess */
 function workBarBottom(box,bar){
@@ -118,10 +121,11 @@ function workSpy(box){
   const bar=box.querySelector('.workjump');if(!bar)return;
   const p=jumpFor(bar), J=JUMPS[p];if(!J)return;
   const top=box.getBoundingClientRect().top+workBarBottom(box,bar)+12, n=p.length+1;
-  const heads=[...box.querySelectorAll(p==='work'?'.worksecs .sec[id^="work-"]':`.${p}jumphead[id^="${p}-"]`)].filter(h=>h.getClientRects().length);if(!heads.length)return;  // F696: the shown sections only
-  let k=heads[0].id.slice(n);
-  for(const h of heads)if(h.getBoundingClientRect().top<=top)k=h.id.slice(n);
-  if(box.scrollTop+box.clientHeight>=box.scrollHeight-2)k=heads[heads.length-1].id.slice(n);  // at the end the last section is marked, even when its head cannot reach the bar
+  const heads=[...box.querySelectorAll(p==='work'?'.worksecs .sec[id^="work-"],'+WORK_RAIL_JUMP.map(r=>`#work-side${r}`).join(','):`.${p}jumphead[id^="${p}-"]`)].filter(h=>h.getClientRects().length);if(!heads.length)return;  // F696: the shown sections only; B1058: and Done, On hold
+  const kOf=h=>J.key?J.key(h.id.slice(n)):h.id.slice(n);
+  let k=kOf(heads[0]);
+  for(const h of heads)if(h.getBoundingClientRect().top<=top)k=kOf(h);
+  if(box.scrollTop+box.clientHeight>=box.scrollHeight-2)k=kOf(heads[heads.length-1]);  // at the end the last section is marked, even when its head cannot reach the bar
   if(J.cur()===k)return;
   J.mark(k);
   for(const c of bar.querySelectorAll('[data-workjump]')){const on=c.dataset.workjump===k;c.classList.toggle('on',on);if(on)c.setAttribute('aria-current','true');else c.removeAttribute('aria-current')}

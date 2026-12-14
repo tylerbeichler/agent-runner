@@ -81,6 +81,27 @@ def all_gone(ids, c=None) -> bool:
     return bool(ids) and all(box.get(i) == 'x' for i in ids)
 
 
+_GO = re.compile(r'(?:go with|pick|choose|build)\s+(?:option\s+)?([a-h])\b.*', re.I)
+
+
+def concept_confirmed(question: str, options=None, at: float = 0.0, c=None) -> bool:
+    """B1085: `question` is about a filed concept (`option_tasks.concept_about`, by id, link or title) that was
+    confirmed: its build item says approved, or the concept or its build task was settled since `at`. Its `options`
+    only restate the concept's pick ('A', 'Go with B'); a question with options of its own keeps its card."""
+    try:
+        from agent_runner import option_tasks
+        names = [str(o.get('name', '') if isinstance(o, dict) else o) for o in options or ()]
+        picks = [n for n in names if not _GO.fullmatch(re.sub(r'\s*\((?:recommended|rec)\)\s*$', '', n, flags=re.I).strip(' .'))]
+        if not option_tasks.concept_pick(picks) or not (r := option_tasks.concept_about(question)):
+            return False
+    except Exception:  # noqa: BLE001 - no plan: the card stays
+        return False
+    if r.get('answer'):
+        return True
+    done = settled_ids(c) if at else {}
+    return any(done.get(i, 0) >= at for i in (r['concept'], r['build']) if i in done)
+
+
 def answer_chat(cmd: str, chat: str, rows=None, said: str = '', send=None) -> str | None:
     """Drop chat `chat`'s listed DECIDE(s) from Needs you for `plan <cmd> cN`; what happened, or None when `chat` is
     no cN or lists none (the command then goes on as for a task). A confirm's `said` is typed into the chat (`send`,
@@ -108,3 +129,30 @@ def answer_chat(cmd: str, chat: str, rows=None, said: str = '', send=None) -> st
         chat_question.drop_need(chat, r['id'])
     what = {'confirm': 'answered', 'shelve': 'shelved'}.get(cmd, 'settled')
     return f'{chat}: its question {what}{sent}, and it left Needs you'
+
+
+def filed_concept_settled(question: str, options=None, sid: str = '', at: float = 0.0, c=None) -> bool:
+    """F779 (issue #11): `question`, a chat's concept pick ('which concept should be built? [A / B / C]') that names
+    no concept by id, link or title, is about the concept its own session `sid` filed (`control_settled.filed`). Once
+    every concept that session filed was answered (approved, changed or shelved: its build item says so) or settled
+    since `at`, the question is settled with it. Options of its own ('A with all 8 extras') keep the card."""
+    if not sid:
+        return False
+    try:
+        from agent_runner import control_settled, option_tasks
+        if c is None:
+            from agent_runner import state
+            c = state.C
+        names = [str(o.get('name', '') if isinstance(o, dict) else o) for o in options or ()]
+        if not names and 'concept' not in (question or '').casefold():
+            return False
+        if not option_tasks.concept_pick(names):
+            return False
+        mine = set(control_settled.filed_ids(c, sid))
+        rows = [r for r in option_tasks._concepts(c.todo, c.done) if r['concept'] in mine or r['build'] in mine]
+    except Exception:  # noqa: BLE001 - no plan or notes: the card stays
+        return False
+    if not rows:
+        return False
+    when = settled_ids(c) if at else {}
+    return all(r['answer'] or any(when.get(i, 0) >= at for i in (r['concept'], r['build']) if i in when) for r in rows)

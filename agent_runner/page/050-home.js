@@ -82,12 +82,15 @@ function allRow(){
   return `<button class="ni allp" data-up title="All projects">${I.back}All projects${n?`<span class="n" data-k="n:all" data-roll data-v="${n}" title="need you in other projects">${n}</span>`:''}</button>${H.opening&&H.opening!==HKEY?`<div class="slevel opening"><span class="livedot"></span> Opening ${esc((projectOf(H.opening)||{}).name||H.opening)}…</div>`:`<div class="slevel">${esc(cur&&cur.name||S.snap.project||HKEY)}</div>`}`;
 }
 function allSide(){
-  const rows=rowsNow(), n=homeNeeds()+H.alerts.length;let i=0;
+  const ds=typeof devSide==='function'?devSide():null;  // B1052: another device open: its projects, its name
+  const rows=ds?switcherRows((ds.list||[]).map(p=>projectNow(p,[])),'',HB,T):rowsNow(), n=homeNeeds()+H.alerts.length;let i=0;
   const row=r=>{const k=++i, opens=H.opening===r.key, hint=k<10?` title="Alt+${k}"`:'';
+    if(ds){const tag=ds.home?'a':'div';  // B1089: a row opens the project on that device's Home
+      return `<${tag} class="prow ${r.group}"${ds.home?` href="${esc(projectLink(ds.home,r.key,ds.t))}"`:''} data-k="dp:${esc(r.key)}"><span class="pdot ${esc(r.group)}"></span><span class="t">${esc(r.name)}</span>${['running','idle','off'].includes(r.said)?'':`<span class="st">${esc(r.said)}</span>`}</${tag}>`}
     return `<a class="prow ${r.on?'on ':''}${opens?'opening ':''}${r.group}" href="${esc(r.href)}" data-pkey="${esc(r.key)}" data-k="p:${esc(r.key)}"${hint}><span class="pdot ${esc(r.group)}"></span><span class="t">${esc(r.name)}</span>${opens?`<span class="st">${OPENING}</span>`:['running','idle','off'].includes(r.said)?'':`<span class="st">${esc(r.said)}</span>`}${r.needs?`<span class="n" data-k="n:p:${esc(r.key)}" data-roll data-v="${r.needs}" title="needs you">${r.needs}</span>`:''}</a>`};
   return `<div class="slevel">All projects</div><div class="nav"><button class="ni ${H.tab!=='devices'?'on':''}" data-alltab="">${I.projects}Overview${n?`<span class="n" data-k="n:over" data-roll data-v="${n}">${n}</span>`:''}</button></div>
-    <div class="plist">${H.projects===null?'<div class="none">Loading…</div>':PGROUPS.map(([g,label])=>{const rs=rows.filter(r=>r.group===g);return rs.length?`<div class="shead">${label}</div>${rs.map(row).join('')}`:''}).join('')||'<div class="none">No projects</div>'}</div>
-    <div class="nav"><button class="ni ${H.tab==='devices'?'on':''}" data-alltab="devices">${I.tools}Devices</button></div>${meRow(H.machine,'Runner Home')}`;
+    <div class="plist">${(ds?ds.list:H.projects)===null?'<div class="none">Loading…</div>':PGROUPS.map(([g,label])=>{const rs=rows.filter(r=>r.group===g);return rs.length?`<div class="shead">${label}</div>${rs.map(row).join('')}`:''}).join('')||'<div class="none">No projects</div>'}</div>
+    <div class="nav"><button class="ni ${H.tab==='devices'?'on':''}" data-alltab="devices">${I.tools}Devices</button></div>${ds?meRow(ds.machine||devName(),'Device'):meRow(H.machine,'Runner Home')}`;
 }
 /* a project with no run up: its name and state, the way up, and nothing of a run */
 function offSide(){const p=projectOf(HKEY);
@@ -174,7 +177,7 @@ function projectNeedCard(p,seen){
   const age=agoWords(old), href=projectLink(HB,p.key,T)+'#'+(top.id?'need-'+top.id:'home');
   const opts=top.id&&(p.options||{})[top.id]||[], h=PA.held.get(p.key), held=h&&h.id===top.id;
   const body=held?`<div class="row" role="status"><span class="grow">Answering “${esc(h.name)}”</span><button type="button" class="btn" data-paundo="${esc(p.key)}">Undo</button></div>`
-    :opts.length?`<div class="btns">${opts.map((o,i)=>`<button type="button" class="btn${o.rec?' pri':''}" data-papick="${i}" data-pakey="${esc(p.key)}" data-paid="${esc(top.id)}">${esc(o.name+(o.rec?' (recommended)':''))}</button>`).join('')}</div>`:'';
+    :opts.length?`<div class="btns">${opts.map((o,i)=>`<button type="button" class="btn${o.rec?' pri':''}" data-papick="${i}" data-pakey="${esc(p.key)}" data-paid="${esc(top.id)}">${esc(o.name)}</button>`).join('')}</div>`:'';
   return card(`<div class="row"><div class="grow"><div class="small"><b>${esc(p.name||p.key)}</b> · ${n} waiting${age&&age!=='now'?` · oldest ${esc(age)}`:''}</div><b class="ell2">${esc(top.what)}</b></div><a class="btn${opts.length?'':' pri'}" href="${esc(href)}"${here?` data-askhere="${esc(top.id)}"`:''}>${opts.length?'Open':'Answer'}</a>${snoozeBtn(p)}</div>${body}`,'need',`data-k="pneed:${esc(p.key)}" data-v="${n}${held?' held':''}"`);
 }
 /* F698: the newest question's options, answered in place: one waits out QUESTION_HOLD with Undo, then goes to its
@@ -242,8 +245,18 @@ function projectsHTML(){
   const pins=byNeeds(ps).filter(projectPinned), quiet=byNeeds(ps).filter(p=>!projectPinned(p)&&projectQuiet(p)), rest=p=>!projectPinned(p)&&!projectQuiet(p);
   const groups=(pins.length?`<div class="sec">Pinned<span class="ln"></span></div>${pins.map(projectCard).join('')}`:'')+PGROUPS.map(([g,label])=>{const l=byNeeds(ps).filter(p=>rest(p)&&projectGroup(p)===g);return l.length?`<div class="sec">${label}<span class="ln"></span></div>${l.map(projectCard).join('')}`:''}).join('')+othersHTML(quiet);
   const stuck=ps.filter(p=>p.stuck).map(stuckCard).join('');
-  return `<div class="col">${homeErr()}${H.projects===null?(H.err?'':emptyCard('Loading…')):stuck+allBar(ps)+todayHTML(ps)+needs+(ps.length?groups:exampleOffer({busy:EX.busy,err:esc(EX.err)}))}</div>`;
+  return `<div class="col">${homeErr()}${H.projects===null?(H.err?'':emptyCard('Loading…')):stuck+allBar(ps)+todayHTML(ps)+needs+(ps.length?groups+bootHTML(ps):exampleOffer({busy:EX.busy,err:esc(EX.err)}))}</div>`;
 }
+/* --- F728: this device's start: each project's restart policy (Docker's no / always / unless-stopped), folded */
+const BOOT=[['unless-stopped','If it was up'],['always','Always'],['no','Never']];
+function bootHTML(ps){const open=!!H.bootOpen;
+  const head=`<div class="sec"><button class="fold secfold" data-pboot aria-expanded="${open}">Start when this device starts<span class="chev">${I.chev}</span></button><span class="ln"></span></div>`;
+  const rows=`<div class="small">If it was up: starts again a run the device took down, not one you stopped. One not started opens look-only.</div>`+ps.map(p=>{const v=(H.restart||{})[p.key]||'unless-stopped';
+    return `<div class="row" data-k="boot:${esc(p.key)}"><span class="grow">${esc(p.name||p.key)}</span><select class="fld" data-pbootset="${esc(p.key)}" aria-label="Start ${esc(p.name||p.key)} when this device starts">${BOOT.map(([k,w])=>`<option value="${k}"${k===v?' selected':''}>${w}</option>`).join('')}</select></div>`}).join('');
+  return head+(open?`<div class="foldin" data-k="fold:boot">${card(rows,'boot','data-k="boot"')}</div>`:'')}
+if(typeof document!=='undefined'){document.addEventListener('click',e=>{const x=e.target.closest&&e.target.closest('[data-pboot]');if(!x)return;e.stopImmediatePropagation();H.bootOpen=!H.bootOpen;render(true)});
+  document.addEventListener('change',e=>{const x=e.target;if(!x||!x.matches||!x.matches('[data-pbootset]'))return;const key=(x.dataset||{}).pbootset;if(!key)return;e.stopImmediatePropagation();
+    H.restart={...(H.restart||{}),[key]:x.value};homePost('restart-policy',{project:key,policy:x.value}).then(d=>{if(!d.ok)toast(d.out||'Not saved',true)});render(true)})}
 /* --- F700: All projects' extras 6-8: '+ Task' beside Needs you adds a task to a project picked there, without opening
    it (Home's 'task' action, `plan add KIND TEXT`); a project whose release is ready to start (its first open task is
    the release) says 'Release ready' on its card, and when its run is off or paused, its button starts it (Start run,
@@ -274,14 +287,18 @@ if(typeof document!=='undefined'){document.addEventListener('click',e=>{const x=
   /* typing keeps the words (no redraw under the cursor); a pick redraws */
   for(const n of ['input','change'])document.addEventListener(n,e=>{if(!field(e))return;if(e.type==='change'&&e.target.dataset.ptaskf!=='text')render(true);
     else{const b=document.querySelector('[data-ptaskgo]');if(b)b.disabled=!String(H.taskText||'').trim()}})}
-/* a project with no run up, on its own page: what it has, and Start run; it turns into its app once up */
+/* F727: look-only: opening a stopped project starts its page-only process (no slot, no task), and this page turns into
+   its app once that answers; Start work is the one button that starts the run */
+function startWorkBtn(p){const b=projectMain(p);if(!b||b.open)return mainBtn(p);
+  return `<button class="btn${b.busy?' busy':' pri'}" ${b.busy?'disabled':''} data-pact="start" data-pkey="${esc(p.key)}">${b.busy?b.label:'Start work'}</button>`}
+/* a project with no run up, on its own page: what it has, and Start work; it turns into its app once up */
 function offHTML(){
   const p=projectOf(HKEY), asks=p?projectAsks([p]):[], qs=p&&p.queue||[];
   if(!p)return `<div class="col">${homeErr()||emptyCard(H.projects===null?'Loading…':'Runner Home does not list this project.')}</div>`;
   const up=p.state&&p.state!=='off', more=(p.left||0)-qs.length;
-  const said=up?'Its run is up and its page is on its way.':p.starting?'Starting its run. This page turns into its app once it is up.':'No run is up.';
-  return `<div class="col">${homeErr()}${card(`<div class="row"><div class="grow"><b>${esc(p.name||p.key)}</b><div class="small">${p.starting?'<span class="livedot"></span> ':''}${said}</div></div>${up?'':mainBtn(p)}${dotsBtn(p)}</div>${projectWarn(p)}${landedLine(p)}${hobOf(p.key)}`,'pcard',`data-k="proj:${esc(p.key)}" data-v="${esc(projectState(p))}"`)}
-    <div class="sec">Needs you${p.needs?` · <span data-k="n:sec" data-roll data-v="${p.needs}">${p.needs}</span>`:''}<span class="ln"></span></div>${asks.length?asks.map(a=>card(`<b class="ell2">${esc(a.what)}</b><div class="small">${esc(a.id)}${a.id?' · ':''}answer it once the run is up</div>`,'need',`data-k="ask:${esc(a.key)}:${esc(a.id||a.what)}"`)).join(''):emptyCard('Nothing needs you.')}
+  const said=up?'Its run is up and its page is on its way.':p.starting?'Starting its run. This page turns into its app once it is up.':'No run is up. Its page opens here to look around, chat and answer; nothing starts until you press Start work.';
+  return `<div class="col">${homeErr()}${card(`<div class="row"><div class="grow"><b>${esc(p.name||p.key)}</b><div class="small">${p.starting?'<span class="livedot"></span> ':''}${said}</div></div>${up?'':startWorkBtn(p)}${dotsBtn(p)}</div>${projectWarn(p)}${landedLine(p)}${hobOf(p.key)}`,'pcard',`data-k="proj:${esc(p.key)}" data-v="${esc(projectState(p))}"`)}
+    <div class="sec">Needs you${p.needs?` · <span data-k="n:sec" data-roll data-v="${p.needs}">${p.needs}</span>`:''}<span class="ln"></span></div>${asks.length?asks.map(a=>card(`<b class="ell2">${esc(a.what)}</b><div class="small">${esc(a.id)}${a.id?' · ':''}answer it on its page, no run needed</div>`,'need',`data-k="ask:${esc(a.key)}:${esc(a.id||a.what)}"`)).join(''):emptyCard('Nothing needs you.')}
     <div class="sec">Queue${p.left?` · <span data-k="n:queue" data-roll data-v="${p.left}">${p.left}</span>`:''}<span class="ln"></span></div>${qs.length?card(qs.map(q=>`<div class="lrow" data-k="pq:${esc(q.id)}"><span>${esc(q.title)}</span><span class="small">${esc(q.id)}</span></div>`).join(''),'','data-k="pq"')+(more>0?`<div class="small">and ${more} more</div>`:''):emptyCard(p.left?'Nothing in it can start by itself.':'The queue is empty.')}</div>`;
 }
 /* its run came up: the page is its app now, at the same address. Not while something is open on it */
@@ -298,7 +315,7 @@ async function loadProjects(){
   try{const d=await (await fetch(tq(HB+'projects'))).json();
     if(d.ok){if(HOME_PAGE){S.snap.page=d.page;S.snap.restart_needed=d.restart_needed}  // F149
       H.err='';H.login=d.claude_login||'';  // F126a
-      H.usage=d.usage||null;H.pauseAll=!!d.pause_all_at;H.pauseAt=d.pause_at||90;H.pinned=d.pinned||[];H.snoozed=d.snoozed||{};  // F699, F700
+      H.usage=d.usage||null;H.pauseAll=!!d.pause_all_at;H.pauseAt=d.pause_at||90;H.pinned=d.pinned||[];H.snoozed=d.snoozed||{};H.restart=d.restart||{};  // F699, F700, F728
       if(turn===H.turn){H.projects=d.projects||[];H.machine=d.machine||'';store.set(PCACHE,JSON.stringify({projects:H.projects,machine:H.machine}))
         for(const p of H.projects)if((p.state||'off')!=='off')delete H.begun[p.key]}
       if(HOME_PAGE)document.title=HKEY?pageTitle((projectOf(HKEY)||{}).name||HKEY):(H.machine?H.machine+' · ':'')+'Runner Home'}else H.err=d.out||'The projects could not be read.'}

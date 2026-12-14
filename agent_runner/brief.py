@@ -13,6 +13,7 @@ from agent_runner import plan_split
 from agent_runner import audit, pitch, plan as P, shared_tools
 from agent_runner.gitops import missing_remote
 from agent_runner.guide import GLOSSARY, OWN_FILES, SAFE_SHELL, SPLIT_FILES, VERIFY
+from agent_runner.guide_text import LOOKUP_NAMES  # F777
 from agent_runner.state import C, default_branch, git, log, ROOT
 
 # F643: checks get run, not skipped; and a task's Check is one this machine can run.
@@ -87,6 +88,7 @@ the person a page (a concept's options, a report), run `{runner} publish-page <t
 shows it, and it prints the page's claude.ai URL.
 
 """ + VERIFY + """ What you do hand over, write in short steps (under "What you ask of a person").
+""" + LOOKUP_NAMES + """
 
 """ + RUN_CHECKS + """
 
@@ -164,7 +166,8 @@ PR_PROMPT = ('Before `done`, write `{path}` for the person who reviews the pull 
              '"why": why; "try": how to try it; "risk": what it might break. `done` refuses without all four, or without '
              'the `review: …` line that ends its message.')
 PITCH_PROMPT = ('Before `done`, write `{path}` for the person who approves the push: they use the product, and do not '
-                'review code. JSON, plain words, no code talk; `backticks` show as code. "what": what it changes for '
+                'review code. JSON, plain words, no code talk; `backticks` show as code. "title": a short name for the '
+                'change, 60 characters at most; "what": what it changes for '
                 'them; "why": why they would want it; "try": how to try it now (the page or command to open); "risk": '
                 'what it might break; and for a change to a screen "before" and "after": words, or the name of an '
                 'image you put beside that file. `done` refuses without the first four.')
@@ -211,6 +214,12 @@ def brief_missing(prompt: str, tid: str, slot: int | None = None) -> bool:
     return gone
 
 
+def _leftover_line(tid: str) -> str:
+    """F780: where an earlier session's uncommitted work was saved (leftover/<tid>), for the brief to start from."""
+    from agent_runner.leftover_retry import brief_line
+    return brief_line(tid)
+
+
 def prompt_for(tid: str, n: int, slots: int, cwd: Path, branch: str, model: str = '') -> str:
     """The first turn of a task's session: `[run] prompt` (a file) if set, else PROMPT, filled in.
 
@@ -227,7 +236,8 @@ def prompt_for(tid: str, n: int, slots: int, cwd: Path, branch: str, model: str 
     """
     r = C.run
     loop = harness_session(model)
-    journal = os.path.relpath(C.journal, C.root).replace(os.sep, '/') if C.journal else ''
+    journal = (os.path.relpath(C.journal, C.root) if C.journal.is_relative_to(C.root) else str(C.journal)
+               ).replace(os.sep, '/') if C.journal else ''
 
     def journal_text(t: str) -> str:
         at = (f'{journal}/{t}/notes.md (if it exists, an earlier attempt wrote it: then '
@@ -249,7 +259,7 @@ def prompt_for(tid: str, n: int, slots: int, cwd: Path, branch: str, model: str 
         others=OTHERS if slots > 1 else '',
         earlier=(f'An earlier attempt that did not land is on wip/{tid} (or the newest wip/{tid}-N; `git log {branch}..wip/{tid}`, '
                  f'and the ledger line in {r["notes"]}/ledger.md says why). Read it before starting over.\n'
-                 if wip else ''),
+                 if wip else '') + _leftover_line(tid),
         rules=rules_text(r['rules'], cwd),
         test=(f'Before its commit, `done` runs `{r["done_test"]}`, and it must pass.' +
               (f' The test gate, `{r["test"]}`, is for the merge.' if r['test'] else '')
@@ -388,9 +398,20 @@ BUG_PROMPT = """\
 {tid} is a bug task: reproduce first. Before you change any code, show the bug on the main branch's code: a test \
 that fails on it, or a before capture (a screenshot, a log, a command's output) of what the person reported. Then \
 fix it and show the same check passing, or an after capture, so the pair proves the fix. A cause you guessed and \
-fixed is not the bug fixed. If you cannot reproduce the bug, say so: pass `--reproduced no` to `{runner} done` \
-(and `--reproduced yes` when you did) and write it in your journal; the code still lands, but the task goes to \
-Needs you for the person to try the fix instead of closing as done."""
+fixed is not the bug fixed. Which check counts: (1) an obvious code fix (a wrong line you can point to, nothing the \
+person saw to recreate): fix it with a test, and pass `--reproduced obvious`; (2) anything the person saw (a page, a \
+device, timing, a report that it is still broken): first a check that fails on the main branch the way they saw it, \
+on the target they named (their device, browser, width), written in your journal; then the fix and the same check \
+passing, and `--reproduced yes`. A test that also passes on the old code proves nothing. (3) a bug on a device you \
+cannot run here: pass `--reproduced no` with `--skipped-check "<what to try and see>" --by device`; it stays under \
+Needs you until the person says it is gone, and their 'still broken' brings it back. If no check fails the way they \
+saw it, block and ask rather than guess. A report that repeats a ticked task (still, again, did not fix) names that \
+task and says in your journal why its check missed the bug. `{runner} done` refuses a bug task with no \
+`--reproduced`, a `--reproduced yes` whose journal has no line showing the check failing on main (before the \
+fix), and a `--reproduced obvious` whose journal does not say why it is obvious. If you cannot reproduce the bug \
+and nothing but the person's device shows it, `--reproduced no` needs that `--skipped-check ... --by device`; \
+otherwise you couldn't reproduce it: block with `--blocked "DECIDE: Couldn't reproduce ...; what am I missing?"` \
+rather than tick a guess."""
 
 
 RESEARCH_PROMPT = """\
@@ -403,7 +424,17 @@ in the commit message you pass to `done`, above its last line: the merge finds t
 does not ask them again. If its note says a person answered `Queue them as their own task` (or `follow-up`), file \
 the earlier attempt's code (on wip/{tid}) as its own task with `{runner} plan add` and commit only the findings; \
 if it says `Ship them` (or `merge anyway`, or a plain yes), they accepted that code: bring it over from wip/{tid} \
-with the findings."""
+with the findings.
+
+F783: how a research task ends. Most research only finds out how something works or should be built: file its \
+follow-up tasks yourself and land quietly, with no page and nothing under Needs you. When the result needs a \
+person's taste or priorities (an audit with many possible fixes, a choice between directions), end on one \
+findings page: a single HTML file with pictures, each finding beside its reference and the proposed fix. File \
+the fix tasks with `--pri later` (parked until the person picks), publish the page with `{runner} publish-page`, \
+and finish with `done --ready "<what to pick>" --ready-link <the page's URL>`, so it is listed under Needs you. \
+When you cannot publish, keep the page at `journal/{tid}/findings.html` and pass that path as `--ready-link`: the \
+control session publishes it when the task lands. Never a new kind for this: K covers options a person approves \
+before anything is built."""
 
 
 def research_task(tid: str) -> bool:

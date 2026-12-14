@@ -813,6 +813,15 @@ def tool_lines(st: dict) -> list[str]:
         return split
 
 
+def _hosts_line() -> str:
+    """F726: 'Projects elsewhere: iFizBox on ryha (ssh omarchy-desktop)', the projects on other machines."""
+    try:
+        from agent_runner import project_hosts
+        return project_hosts.line()
+    except (OSError, ImportError, ValueError):
+        return ''
+
+
 def until_lines() -> list[str]:
     """F427b: a line per task blocked on until checks, run up or not: '  F1 waits for version 0.66.0'."""
     try:
@@ -898,6 +907,17 @@ def cap_held_line(st: dict, now: float) -> str:
     return held_line(st, caps, now)
 
 
+def pause_line(st: dict, now: float) -> str:
+    """F716: a pause held over 30 min (STATE `paused_since`) or a run-alone hold (STATE `alone`), as one line; ''."""
+    since = st.get('paused_since')
+    if st.get('alone'):
+        mins = f' for {int((now - since) // 60)} min' if since and now else ''
+        return f'  held for a task that runs alone{mins}: the other tasks wait until it ends'
+    if since and now and now - since >= 30 * 60:
+        return f'  paused for {int((now - since) // 60)} min: everything is still held; p (or `pause --off`) goes on'
+    return ''
+
+
 def chat_need_lines() -> list[str]:
     """F486: Needs you's lines of the live chats' DECIDE questions the run has not filed yet (`chat_question.live_needs`)."""
     from agent_runner import chat_question
@@ -934,6 +954,8 @@ def status_text(up: bool, st: dict, log_lines: list[str], titles: dict[str, str]
     if up and (held := cap_held_line(st, now)):  # F468: first, plainly
         out.insert(0, held)
     out.append(f'run up: {st.get("state", "starting")}' if up else 'no run is up')
+    if up and (paused := pause_line(st, now)):  # F716
+        out.append(paused)
     if nogate := no_gate_line():  # up or not: the next run merges untested too
         out.append(nogate)
     if agent:  # B764b: `ui_model.agent_problem`
@@ -958,6 +980,7 @@ def status_text(up: bool, st: dict, log_lines: list[str], titles: dict[str, str]
     if up:
         out += tool_lines(st)  # F168
     out += until_lines()
+    out += [x for x in (_hosts_line(),) if x]  # F726
     if st.get('merging'):
         out.append('merging: ' + ', '.join(task_words(t, titles.get(t, ''), kinds) for t in st['merging']))
     events = lately_events(log_lines[-2000:], titles)
