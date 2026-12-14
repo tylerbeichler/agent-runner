@@ -24,7 +24,7 @@ T100 made the stall check (`agent_runner/watch.py`, `stalled()`) count a tool wh
 - After the fix (`mon-after.log`):
   - The hung `tail -f /dev/null` was flagged at 128 s: "no transcript activity for 2 min, its tool used no CPU for 2 min".
   - `ping -i 2` (a line every 2 s, near no CPU) ran 4 min, past the 2 min limit, and was never flagged. Its output grew about 390 bytes per 10 s.
-- CPU side: `claude`'s own CPU is also counted by `tree_cpu` (about 0.1 to 0.3 s per 10 s look, under the 0.5 s threshold). Left as is.
+- CPU side: `claude`'s own CPU was also counted by `tree_cpu` (about 0.1 to 0.3 s per 10 s look, under the 0.5 s threshold). After the spec review, `tree_cpu` leaves out `pid` too, the same as `tree_out`, so heavier redraws cannot hide a hung tool. The test checks that the watched process's own CPU (0.6 s busy loop) leaves `tree_cpu` unchanged. The live monitor was not re-run after this change.
 - `tests/test_watch.py` passes.
 
 ## Not verified

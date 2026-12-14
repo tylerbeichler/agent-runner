@@ -364,6 +364,10 @@ def test_tree_out_skips_the_agent() -> None:
         with tempfile.TemporaryFile() as f:
             f.write(b'x' * 200_000)
         eq(W.tree_out(os.getpid()), before, "the watched process's own writes leave tree_out as it was")
+        cpu, end = W.tree_cpu(os.getpid()), time.process_time() + 0.6
+        while time.process_time() < end:
+            pass
+        eq(W.tree_cpu(os.getpid()), cpu, "the watched process's own CPU leaves tree_cpu as it was")
     finally:
         quiet.kill()
         quiet.wait()
