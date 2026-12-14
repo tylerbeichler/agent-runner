@@ -4,6 +4,7 @@ Semantic versioning; what counts as breaking is in [docs/SETUP.md](docs/SETUP.md
 
 ## Unreleased
 
+- Added: a test of the default 20 min stall limit end to end: a hung tool is said stalled at 21 min, its session ended at 61 min and its task blocked; a working tool is never ended (T132)
 - Fixed: the stall check flags a hung, silent tool again; the agent CLI's own screen redraws no longer count as its tool working (T116)
 - Changed: checked for tasks parked by the 2026-12-12 red-main gate failure; none are left to unblock (C104)
 - Changed: R34 notes that Goal G1's device check belongs to the scripture-memory project (R34)
