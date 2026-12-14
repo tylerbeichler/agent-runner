@@ -5,6 +5,8 @@ Semantic versioning; what counts as breaking is in [docs/SETUP.md](docs/SETUP.md
 ## Unreleased
 
 - Fixed: a task resumed after a usage limit is no longer paused again at once by the old limit message the resumed session redraws. (B1044)
+## 0.128.0 (2026-12-13)
+
 - Changed: T124 live check of the research rule waits for the next research task (none yet) (T124)
 - Changed: T123 checked the F783 research rule again; no research task has run since it, so nothing to check yet (T123)
 - Changed: closed the repeated F783 live check; the next research task is the check (T122)
