@@ -89,6 +89,26 @@ def usage(sid: str) -> tuple[int, list[int], list[str]]:
 _busy_at: dict[str, float] = {}  # session id → when stalled() last saw it running a tool
 
 
+SHELLS = {'bash', 'sh', 'zsh', 'dash', 'fish', 'cmd', 'powershell', 'pwsh'}  # how the agent runs a tool
+_MCP = re.compile(r'(?<![a-z0-9])mcp(?![a-z0-9])', re.I)
+
+
+def mcp_server(pid: int) -> bool:
+    """B1145: whether the agent's child `pid` is one of its MCP servers (godot-mcp, npm exec @playwright/mcp), not a
+    tool: a command that names `mcp` as a word and is not a shell. They live as long as the session and write a few
+    bytes now and then, so counted as a tool they kept a hung tool 'working' for ever. The agent's tools run
+    through a shell, so a command that only mentions mcp in its arguments (`bash -c 'pytest test_mcp.py'`) stays a tool."""
+    argv = [w for a in plat.cmdline(pid) or [] for w in a.split()]
+    if not argv or re.sub(r'\.exe$', '', Path(argv[0]).name.lower()) in SHELLS:
+        return False
+    return any(_MCP.search(w) for w in argv)
+
+
+def tool_kids(pid: int) -> list[int]:
+    """The children of the agent `pid` that are tools it runs: its MCP servers left out (B1145)."""
+    return [k for k in plat.children(pid) if not mcp_server(k)]
+
+
 _cpu_seen: dict[str, float] = {}  # session id → its process tree's CPU seconds at stalled()'s last look
 
 
@@ -109,7 +129,7 @@ def tree_cpu(pid: int) -> float | None:
                 except FileNotFoundError:
                     continue
                 total += (int(f[11]) + int(f[12]) + int(f[13]) + int(f[14])) / tick
-            todo += plat.children(p)
+            todo += plat.children(p) if p != int(pid) else tool_kids(p)
     except (OSError, ValueError, IndexError):
         return None
     return total
@@ -137,7 +157,7 @@ def tree_out(pid: int) -> int | None:
                         read = True
             except (FileNotFoundError, PermissionError):
                 pass
-            todo += plat.children(p)
+            todo += plat.children(p) if p != int(pid) else tool_kids(p)
     except (OSError, ValueError):
         return None
     return total if read else None
@@ -148,13 +168,14 @@ def stalled(pid: int, sid: str, limit: int) -> str | None:
     a dialog the idle hook never sees), or with a tool running whose process tree used no CPU and wrote no output (a hung tool).
     A tool's run writes nothing to the transcript, so the quiet counts from the last look that saw the tool
     working (B1096: a 2 h test suite burning CPU is alive; openmx's P38: a test run then a minute's thinking is
-    not 21 minutes at a prompt). Where CPU cannot be read, a running tool counts as working.
+    not 21 minutes at a prompt). Where CPU cannot be read, a running tool counts as working. The agent's MCP
+    servers are not tools (B1145): a session with only those is at its prompt.
     """
     transcript_drift(sid)
     t = transcript(sid)
     now = time.time()
     quiet = now - os.path.getmtime(t) if t and os.path.exists(t) else 0
-    if busy := bool(plat.children(pid)):
+    if busy := bool(tool_kids(pid)):
         cpu, before = tree_cpu(pid), _cpu_seen.get(sid)
         if cpu is not None:
             _cpu_seen[sid] = cpu

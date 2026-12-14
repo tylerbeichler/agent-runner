@@ -493,6 +493,58 @@ def test_stall_default_ends_and_blocks():
                 _end(s, kid)
 
 
+def test_stall_skips_mcp_servers():
+    """B1145: a live claude session's MCP servers (godot-mcp, npm exec @playwright/mcp) are its children for
+    its whole life and write a few bytes now and then; counted as a tool working, they kept a hung tool from ever
+    being said stalled (T134's real 72 min run). Real processes, simulated clock: a stand-in session holding a
+    long-lived MCP server that keeps writing plus a hung tool is said stalled past the limit; with only the MCP
+    server it is at its prompt; the server's writes and CPU are left out of tree_out and tree_cpu."""
+    import subprocess
+    import time
+    server = "import os, time\nwhile 1: os.write(1, b'{}\\n'); time.sleep(0.05)"
+    code = (f'import subprocess, sys, time; subprocess.Popen([sys.executable, "-c", {server!r}, "stand-in-mcp"], '
+            'stdout=subprocess.DEVNULL); time.sleep(0.5); '
+            'subprocess.Popen(sys.argv[1], shell=True) if sys.argv[1] else None; time.sleep(600)')
+    T0 = 1_000_000.0
+    with tempfile.TemporaryDirectory() as d:
+        t = Path(d) / 's.jsonl'
+        t.write_text('{}\n', encoding='utf-8')
+        os.utime(t, (T0, T0))
+        for name, tool, want in (('hung', 'sleep 600', 'its tool used no CPU'), ('prompt', '', 'at a prompt')):
+            s = subprocess.Popen([sys.executable, '-c', code, tool])
+            try:
+                end, want_kids = time.monotonic() + 20, 2 if tool else 1
+                while len(W.plat.children(s.pid)) < want_kids and time.monotonic() < end:
+                    time.sleep(0.05)
+                kids = W.plat.children(s.pid)
+                eq(len(kids), want_kids, f'{name}: the stand-in session runs its MCP server' + (' and its tool' if tool else ''))
+                clock, sid, first = [T0], 'sid-b1145-' + name, None
+                with mock.patch.object(W, 'transcript', lambda x: str(t)), \
+                        mock.patch.object(W, 'transcript_drift', lambda x: False), \
+                        mock.patch.object(W.time, 'time', lambda: clock[0]):
+                    for m in range(0, 30 * 60 + 1, 60):
+                        clock[0] = T0 + m
+                        time.sleep(0.12)  # real time for the MCP server to write between looks
+                        if (why := W.stalled(s.pid, sid, 1200)) and first is None:
+                            first = m
+                            check(want in why, f'{name}: says why', why)
+                eq(first, 21 * 60, f'{name}: said stalled at 21 min (past the 20 min limit), MCP server writing')
+                eq(sum(W.mcp_server(k) for k in kids), 1, f'{name}: one child is taken for an MCP server')
+                out, cpu = W.tree_out(s.pid), W.tree_cpu(s.pid)
+                time.sleep(0.3)
+                eq(W.tree_out(s.pid), out, "the MCP server's writes leave tree_out as it was")
+                eq(W.tree_cpu(s.pid), cpu, "the MCP server's CPU leaves tree_cpu as it was")
+            finally:
+                for k in W.plat.children(s.pid):
+                    try:
+                        os.kill(k, 9)
+                    except OSError:
+                        pass
+                s.kill()
+                s.wait()
+    eq(W.mcp_server(os.getpid()), False, 'a process that names no MCP server is not one')
+
+
 def test_latest_is_this_repo() -> None:
     """The update check reads the same repo the project's Homepage names (the fork), never a hard-coded other one."""
     import tomllib
@@ -503,4 +555,4 @@ def test_latest_is_this_repo() -> None:
 
 if __name__ == '__main__':
     sys.exit(report([test_stalled_busy_tool, test_stalled_output_growth, test_tree_out_skips_the_agent, test_stall_default_ends_and_blocks, test_by_file, test_breaking, test_claude_login, test_upgrade_at_start, test_windows_restart_hands_over,
-                     test_windows_exe_upgrade, test_windows_tool_dir_upgrade, test_update_notice_once, test_latest_is_this_repo]))
+                     test_windows_exe_upgrade, test_windows_tool_dir_upgrade, test_update_notice_once, test_stall_skips_mcp_servers, test_latest_is_this_repo]))
