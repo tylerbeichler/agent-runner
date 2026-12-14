@@ -4,6 +4,7 @@ Semantic versioning; what counts as breaking is in [docs/SETUP.md](docs/SETUP.md
 
 ## Unreleased
 
+- Fixed: merge health commits the BLOCKED marker of the question it files, so it no longer sits uncommitted in the main checkout, letting a slot start the task and then holding that task's merge (B1144)
 - Fixed: the stall check flags a hung, silent tool again; the agent CLI's own screen redraws no longer count as its tool working (T116)
 - Changed: checked for tasks parked by the 2026-12-12 red-main gate failure; none are left to unblock (C104)
 - Changed: R34 notes that Goal G1's device check belongs to the scripture-memory project (R34)
