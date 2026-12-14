@@ -223,7 +223,39 @@ def test_pane_limit_menu():
         state.C = old
 
 
+def test_resume_replay_no_limit():
+    """B1044: `claude --resume` redraws the old conversation into the pane, its limit line and the resume prompt
+    that quotes it; with no limit menu drawn that is no new limit, so the resumed slot is not suspended again."""
+    from agent_runner import cap_hold
+    notes = TMP / 'replay'
+    notes.mkdir(exist_ok=True)
+    log = notes / 'slot3.log'
+    log.write_text("\n=== 2026-12-13T19:00:29 F64a resume s1 (suspended at the usage limit)\n"
+                   "\x1b[31mYou've hit your session limit · resets 6pm (America/New_York)\x1b[5C\x1b[1m\r\n"
+                   "> The runner resumed this session: it was cut off (You've hit your session limit · resets 6pm "
+                   "(America/New_York)). Whatever you had running in the background ended with it\r\n"
+                   "You've hit your session limit · resets 6pm \x1b[39m                \x1b[1B\r\n")
+    ended, old = [], state.C
+    try:
+        state.C = SimpleNamespace(notes=lambda n='': notes / n, root='/proj', run={})
+        eq(FB.pane_cap(3), '', 'a redrawn limit line with no menu is no new limit')
+        with mock.patch.object(FB, 'cap_text', lambda sid: ''), \
+                mock.patch('agent_runner.plat.alive', lambda pid: True), \
+                mock.patch('agent_runner.plat.terminate', ended.append), \
+                mock.patch('agent_runner.config.finished_mark', lambda n: None), \
+                mock.patch.object(state, 'log', lambda *a, **k: None):
+            eq(cap_hold.suspend_capped({3: (88, 's1', 0)}, {3: ('F64a', '', set(), set())}), [],
+               'the resumed slot is left to work')
+            eq(ended, [], 'its session is not ended')
+        with open(log, 'a') as f:
+            f.write("working...\r\n\x1b[31mYou've hit your session limit · resets 9pm\x1b[0m\r\n"
+                    " \x1b[36m❯ 1. Stop and wait for limit to reset\x1b[0m\r\n   2. Upgrade your plan\r\n")
+        eq(FB.pane_cap(3), "You've hit your session limit · resets 9pm", 'a menu drawn after the replay still counts')
+    finally:
+        state.C = old
+
+
 if __name__ == '__main__':
     sys.exit(report([test_keys, test_same_provider_first, test_then_chain_local_last, test_new_task_free_login,
                      test_all_capped_waits, test_one_login_unchanged, test_other_login_usage, test_login_usage_kept,
-                     test_pinned_login, test_pane_limit_menu]))
+                     test_pinned_login, test_pane_limit_menu, test_resume_replay_no_limit]))
