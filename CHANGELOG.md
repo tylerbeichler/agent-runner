@@ -4,6 +4,7 @@ Semantic versioning; what counts as breaking is in [docs/SETUP.md](docs/SETUP.md
 
 ## Unreleased
 
+- Fixed: CI's "one line: Home's link" check on machines without ttyd (already fixed by B765; checked with ttyd hidden) (B1004)
 - Fixed: a task resumed after a usage limit is no longer paused again at once by the old limit message the resumed session redraws. (B1044)
 ## 0.128.0 (2026-12-13)
 
