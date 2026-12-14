@@ -386,6 +386,113 @@ def test_tree_out_skips_the_agent() -> None:
         loud.wait()
 
 
+def _session(tool: str):
+    """A stand-in session: a real process whose one child is the tool it runs. (session, tool pid)"""
+    import subprocess
+    import time
+    code = f'import subprocess, time; subprocess.Popen({tool!r}, shell=True); time.sleep(600)'
+    s = subprocess.Popen([sys.executable, '-c', code])
+    end = time.monotonic() + 20
+    while not (kids := W.plat.children(s.pid)) and time.monotonic() < end:
+        time.sleep(0.05)
+    return s, kids[0] if kids else None
+
+
+def _end(s, tool) -> None:
+    import signal
+    for p in (tool, s.pid):
+        try:
+            os.kill(p, signal.SIGKILL)
+        except (OSError, TypeError):
+            pass
+    s.wait()
+
+
+def test_stall_default_ends_and_blocks():
+    """T132: the real default limit ([run] stall, 1200 s) end to end, on a simulated clock: a session with a hung
+    tool (real processes, real /proc readings) is said stalled at 21 min, and at 61 min (21 + 2 * 20) the run
+    loop's watch_stall ends the session for real (SIGTERM) and stall_act blocks its task in a real plan.
+    A session whose tool keeps working is never ended, 70 min on."""
+    import subprocess
+    import time
+    import types
+    from agent_runner import config as CF, loop, stall_act as SA, state as ST
+    limit = CF.DEFAULTS['run']['stall']
+    eq(limit, 1200, 'the default stall limit is 20 min')
+    T0 = 1_000_000.0
+    terminate = W.plat.terminate  # the real one, under the stand-in that notes when it ran
+    with tempfile.TemporaryDirectory() as d:
+        t = Path(d) / 's.jsonl'
+        t.write_text('{}\n', encoding='utf-8')
+        os.utime(t, (T0, T0))
+        repo = Path(d) / 'proj'
+        repo.mkdir()
+        for a in (['init', '-q', '-b', 'main'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't']):
+            subprocess.run(['git', *a], cwd=repo, check=True)
+        (repo / 'TODO.md').write_text('# Plan\n\n- [ ] **T9** a task whose tool hangs\n', encoding='utf-8')
+        subprocess.run(['git', 'add', '-A'], cwd=repo, check=True)
+        subprocess.run(['git', 'commit', '-qm', 'plan'], cwd=repo, check=True)
+        for name, tool, step in (('hung', 'sleep 600', 60), ('busy', 'exec ' + sys.executable + ' -c "while 1: pass"', 300)):
+            said, ended = [], []
+            clock = [T0]
+            s, kid = _session(tool)
+            try:
+                check(kid is not None, f'{name}: the stand-in session runs its tool')
+                sid = 'sid-t132-' + name
+                run = types.SimpleNamespace(procs={1: (s.pid, sid, 0)}, running={1: ('T9', '', set(), set())},
+                                            stall_said=set(), stall=limit, branch='main')
+                with mock.patch.object(W, 'transcript', lambda x: str(t)), \
+                        mock.patch.object(W, 'transcript_drift', lambda x: False), \
+                        mock.patch.object(W.time, 'time', lambda: clock[0]), \
+                        mock.patch.object(loop, 'finished_mark', lambda n: None), \
+                        mock.patch.object(loop, 'MUX', types.SimpleNamespace(where=lambda n: f'slot {n}')), \
+                        mock.patch.object(loop, 'log', lambda m, *a, **k: said.append(m)), \
+                        mock.patch.object(SA, 'log', lambda m, *a, **k: said.append(m)), \
+                        mock.patch.object(SA.plat, 'terminate', lambda p: (ended.append(clock[0]), terminate(p))):
+                    cpu = W.tree_cpu(s.pid)
+                    first = None
+                    for m in range(0, 71 * 60 + 1, step):
+                        clock[0] = T0 + m
+                        if name == 'busy':  # real time for the tool to burn a little CPU between looks
+                            end = time.monotonic() + 15
+                            while (W.tree_cpu(s.pid) or 0) < (cpu or 0) + 0.6 and time.monotonic() < end:
+                                time.sleep(0.05)
+                            cpu = W.tree_cpu(s.pid)
+                        loop.Run.watch_stall(run, 1)
+                        if first is None and sid in run.stall_said:
+                            first = m
+                        if ended:
+                            break
+                if name == 'busy':
+                    eq((ended, first), ([], None), 'a tool that keeps working is never said stalled nor ended, 70 min on')
+                    continue
+                eq(first, 21 * 60, 'the hung tool is said stalled at 21 min (past the 20 min limit)')
+                eq([e - T0 for e in ended], [61 * 60.0], 'its session is ended at 61 min: stalled 2 more limits')
+                check(any('T9 stalled for 40 min' in x and 'ending its session' in x for x in said),
+                      'the end is logged', said)
+                try:
+                    s.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+                eq(s.returncode, -15, 'the session process really ended, by SIGTERM')
+                with mock.patch.object(SA, 'ROOT', repo), mock.patch.object(ST, 'ROOT', repo), \
+                        mock.patch.object(SA, 'C', types.SimpleNamespace(plan_external=False)), \
+                        mock.patch.object(ST, 'C', types.SimpleNamespace(plan_external=False)), \
+                        mock.patch.object(SA, 'plan_rel', lambda n: n), \
+                        mock.patch.object(SA, 'log', lambda m, *a, **k: said.append(m)):
+                    SA.block_pending(run)
+                    check('T9' in run.stall_block, 'not blocked while its slot still holds it')
+                    run.running.pop(1)
+                    SA.block_pending(run)
+                plan = (repo / 'TODO.md').read_text(encoding='utf-8')
+                check('- [~] **T9**' in plan and SA.WHY in plan, 'T9 is blocked in the plan with its why', plan)
+                last = subprocess.run(['git', 'log', '-1', '--format=%s'], cwd=repo, capture_output=True, text=True).stdout
+                eq(last.strip(), 'Plan: block T9, its session stalled', 'the block is committed')
+                check(any('T9 blocked' in x for x in said), 'the block is logged', said)
+            finally:
+                _end(s, kid)
+
+
 def test_latest_is_this_repo() -> None:
     """The update check reads the same repo the project's Homepage names (the fork), never a hard-coded other one."""
     import tomllib
@@ -395,5 +502,5 @@ def test_latest_is_this_repo() -> None:
 
 
 if __name__ == '__main__':
-    sys.exit(report([test_stalled_busy_tool, test_stalled_output_growth, test_tree_out_skips_the_agent, test_by_file, test_breaking, test_claude_login, test_upgrade_at_start, test_windows_restart_hands_over,
+    sys.exit(report([test_stalled_busy_tool, test_stalled_output_growth, test_tree_out_skips_the_agent, test_stall_default_ends_and_blocks, test_by_file, test_breaking, test_claude_login, test_upgrade_at_start, test_windows_restart_hands_over,
                      test_windows_exe_upgrade, test_windows_tool_dir_upgrade, test_update_notice_once, test_latest_is_this_repo]))
