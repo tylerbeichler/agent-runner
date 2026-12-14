@@ -397,8 +397,7 @@ def control_argv(n: int, sid: str, resume: bool, ask: str = '', images: list[str
     dashed = first and first[0].startswith('-')  # a message opening "- item" would read as an unknown option
     return [plat.exe(C.run['agent']), *([] if dashed else first),
             '--resume' if resume else '--session-id', sid, '--model', control_model(),
-            '--permission-mode', 'bypassPermissions',
-            '--settings', str(control_settings()), '--add-dir', str(control_skills_dir()),
+            '--permission-mode', 'bypassPermissions', '--settings', str(control_settings()), '--add-dir', str(control_skills_dir()),
             *(['--remote-control', control_name(n, ask_text, images)] if remote else []),
             *(['--', *first] if dashed else [])]
 
