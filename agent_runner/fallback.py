@@ -284,7 +284,9 @@ PANE_TAIL = 16384  # bytes of the slot log read for the menu
 
 def pane_cap(n: int) -> str:
     """The usage-limit menu slot n's pane shows now: its limit line ('usage limit' when only the menu's choice
-    shows); '' otherwise. Only the current session's part of the log counts (after its last `===` header line)."""
+    shows); '' otherwise. Only the current session's part of the log counts (after its last `===` header line).
+    B1044: only the menu's choice makes it one: `claude --resume` redraws the old limit line (and the resume prompt
+    that quotes it) with no menu, and a slot suspended on that is resumed into the same redraw every hour."""
     try:
         with open(state.C.notes(f'slot{n}.log'), 'rb') as f:
             f.seek(0, 2)
@@ -295,9 +297,10 @@ def pane_cap(n: int) -> str:
     raw = raw[raw.rfind('\n=== ') + 1:] if '\n=== ' in raw else raw
     text = ANSI.sub(' ', raw).replace('\r', '\n')
     hits = [m[0] for m in PANE_CAP.finditer(text)]
-    if not hits:
+    menu = max((i for i, h in enumerate(hits) if 'wait for' in h.lower()), default=None)
+    if menu is None:
         return ''
-    line = next((h for h in reversed(hits) if 'wait for' not in h.lower()), '')
+    line = next((h for h in reversed(hits[:menu]) if 'wait for' not in h.lower()), '')
     return ' '.join(line.split())[:200] or 'usage limit'
 
 
