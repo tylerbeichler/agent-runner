@@ -4,6 +4,7 @@ Semantic versioning; what counts as breaking is in [docs/SETUP.md](docs/SETUP.md
 
 ## Unreleased
 
+- Changed: Goal G1 device check closed as not possible here: the app is scripture-memory's, checked by its own runner (T131)
 - Changed: R34 notes that Goal G1's device check belongs to the scripture-memory project (R34)
 - Fixed: CI's "one line: Home's link" check on machines without ttyd (already fixed by B765; checked with ttyd hidden) (B1004)
 - Fixed: a task resumed after a usage limit is no longer paused again at once by the old limit message the resumed session redraws. (B1044)
