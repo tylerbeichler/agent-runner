@@ -350,6 +350,14 @@ def test_stalled_output_growth():
     eq(isinstance(W.tree_out(os.getpid()), (int, type(None))), True, 'tree_out reads this process')
 
 
+def test_latest_is_this_repo() -> None:
+    """The update check reads the same repo the project's Homepage names (the fork), never a hard-coded other one."""
+    import tomllib
+    home = tomllib.loads((Path(__file__).resolve().parents[1] / 'pyproject.toml').read_text())['project']['urls']['Homepage']
+    slug = home.removeprefix('https://github.com/')
+    eq(WU.LATEST, f'https://raw.githubusercontent.com/{slug}/main/agent_runner/__init__.py', 'LATEST follows the Homepage repo')
+
+
 if __name__ == '__main__':
     sys.exit(report([test_stalled_busy_tool, test_stalled_output_growth, test_by_file, test_breaking, test_claude_login, test_upgrade_at_start, test_windows_restart_hands_over,
-                     test_windows_exe_upgrade, test_windows_tool_dir_upgrade, test_update_notice_once]))
+                     test_windows_exe_upgrade, test_windows_tool_dir_upgrade, test_update_notice_once, test_latest_is_this_repo]))

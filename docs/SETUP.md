@@ -18,9 +18,9 @@ own copy over to it, and what a version number promises.
 It is stdlib-only Python 3.11+, so it installs as a plain tool with nothing beside it.
 
 ```sh
-uv tool install git+https://github.com/FIZL0/agent-runner
+uv tool install git+https://github.com/tylerbeichler/agent-runner
 # or
-pipx install git+https://github.com/FIZL0/agent-runner
+pipx install git+https://github.com/tylerbeichler/agent-runner
 
 agent-runner --version          # agent-runner 0.6.18
 ```
@@ -59,7 +59,7 @@ version: read [CHANGELOG.md](../CHANGELOG.md) and restart it yourself, as a new 
 
 **Roll back** the same way, naming the older tag: `uv tool install --force …@v0.2.0`.
 
-**From a clone,** for hacking on the runner itself: `git clone https://github.com/FIZL0/agent-runner`
+**From a clone,** for hacking on the runner itself: `git clone https://github.com/tylerbeichler/agent-runner`
 and call `~/agent-runner/run …`. A clone needs no install. `uv tool install --editable ~/agent-runner`
 makes the `agent-runner` command run the clone's code.
 

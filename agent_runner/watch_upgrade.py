@@ -33,7 +33,7 @@ def state_line() -> str:
     return line()
 
 
-LATEST = 'https://raw.githubusercontent.com/FIZL0/agent-runner/main/agent_runner/__init__.py'
+LATEST = 'https://raw.githubusercontent.com/tylerbeichler/agent-runner/main/agent_runner/__init__.py'
 VERSION = re.compile(r"""^__version__\s*=\s*['"](\d+(?:\.\d+)+)['"]""", re.M)
 
 

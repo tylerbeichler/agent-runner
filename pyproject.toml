@@ -10,7 +10,7 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
 dependencies = []
-authors = [{ name = "FIZL0" }]
+authors = [{ name = "FIZL0" }, { name = "Tyler Beichler" }]
 classifiers = [
     "Programming Language :: Python :: 3",
     "Environment :: Console",
@@ -24,7 +24,7 @@ voice = []     # agent_runner/speech.py, voice.py: Talk and Recorded mode
 devices = []   # agent_runner/devices.py: Tools page, iPhone and SSH tools
 
 [project.urls]
-Homepage = "https://github.com/FIZL0/agent-runner"
+Homepage = "https://github.com/tylerbeichler/agent-runner"
 
 [project.scripts]
 agent-runner = "agent_runner.cli:main"

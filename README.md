@@ -1,7 +1,7 @@
 # agent-runner
 
 <p align="center">
-  <a href="https://github.com/FIZL0/agent-runner/releases/latest"><img alt="Latest version" src="https://img.shields.io/github/v/release/FIZL0/agent-runner?label=version&amp;color=2ea44f"></a>
+  <a href="https://github.com/tylerbeichler/agent-runner/releases/latest"><img alt="Latest version" src="https://img.shields.io/github/v/release/tylerbeichler/agent-runner?label=version&amp;color=2ea44f"></a>
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776ab">
   <img alt="No dependencies" src="https://img.shields.io/badge/dependencies-none-lightgrey">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
@@ -32,7 +32,7 @@ web page on your phone or computer.
 ## Quick start
 
 ```sh
-uv tool install git+https://github.com/FIZL0/agent-runner    # or: pipx install git+https://…
+uv tool install git+https://github.com/tylerbeichler/agent-runner    # or: pipx install git+https://…
 agent-runner home install          # Runner Home: one always-on page for this machine; prints a link and a QR code
 agent-runner demo                  # an example project to try it on (~/agent-runner-demo); starts no agent; Home lists it
 ```
