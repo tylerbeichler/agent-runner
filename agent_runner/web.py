@@ -65,6 +65,7 @@ import re
 import secrets
 import shutil
 import socket
+import socketserver
 import subprocess as sp
 import tempfile
 import threading
@@ -667,6 +668,12 @@ class WebServer(ThreadingHTTPServer):
         self.moving = threading.Lock()
         self.https = False  # F96: page_https made a Tailscale Serve rule for it
         self._pusher = None  # F524: made on first use
+
+    def server_bind(self) -> None:
+        """B1045: HTTPServer's own also sets server_name from getfqdn(bind), a reverse lookup of 0.0.0.0 that takes 5 s
+        where it times out (a hosts blocklist naming 0.0.0.0); nothing reads server_name."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = str(self.server_address[0]), self.server_address[1]
 
     def pusher(self) -> 'web_push.Pusher':
         """F524: this run's Web Push keys and subscriptions (<notes>/web-push.json)."""

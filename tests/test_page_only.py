@@ -419,6 +419,50 @@ def test_ends(tmp: Path) -> None:
         check('off here' in P.start(root), 'and w says why', P.start(root))
 
 
+def test_idle_from_serving(tmp: Path) -> None:
+    print('B1045: the idle time counts from when it serves, not from before a slow start of its page')
+    env: dict = {}
+    root, _ = project(tmp, env)
+    start = W.start_web
+
+    def slow(*a, **k):
+        time.sleep(3.0)  # past IDLE below, as the 5 s reverse lookup of 0.0.0.0 made it on one machine
+        return start(*a, **k)
+    with mock.patch.dict(os.environ, env), mock.patch.object(S, 'log'), mock.patch.object(P, 'held_messages'):
+        CF._cfg.cache_clear()
+        S.init(root)
+        go, home = threading.Event(), mock.Mock(return_value=False)
+        with mock.patch.object(P, 'IDLE', 2.0), mock.patch.object(P, 'LOOK', 0.1), mock.patch.object(P, 'HOME_AGAIN', 0.2), \
+                mock.patch.object(P, 'home_starts', home), mock.patch.object(W, 'start_web', slow):
+            th = threading.Thread(target=lambda: P.serve(go), daemon=True)
+            th.start()
+            check(until(lambda: P.serving(root)), 'it serves after the slow start')
+            time.sleep(0.5)
+            eq(home.called, False, 'not idle yet: no page had a chance to open')
+            check(until(lambda: home.called, 10), 'idle once IDLE s pass with none open')
+            go.set()
+            th.join(30)
+        eq(th.is_alive(), False, 'it ends when asked')
+
+
+def test_bind_no_lookup() -> None:
+    print("B1045: the run page and Home bind with no reverse lookup of their address (5 s where it times out)")
+    def lookup(*a):
+        raise AssertionError('getfqdn called')
+    with mock.patch('socket.getfqdn', lookup),mock.patch.object(S, 'C', None):
+        srv = W.WebServer('tok', 0, '127.0.0.1')
+        try:
+            eq((srv.server_name, srv.server_port), ('127.0.0.1', srv.server_address[1]), 'the run page: its address as its name')
+        finally:
+            srv.server_close()
+        home = H.HomeServer.__new__(H.HomeServer)
+        H.HomeServer.__bases__[0].__init__(home, ('127.0.0.1', 0), H.HomeHandler)
+        try:
+            eq(home.server_name, '127.0.0.1', 'Home: its address as its name')
+        finally:
+            home.server_close()
+
+
 def test_home_starts(tmp: Path) -> None:
     print('F402b3b: Home can start it again only when Home opens the page, answers and lists the project')
     for only, links, want in ((True, ['http://h/p/proj/'], True), (True, [], False), (False, ['http://h/p/proj/'], False)):
@@ -653,5 +697,5 @@ def in_tmp(f):
 
 
 if __name__ == '__main__':
-    sys.exit(report([in_tmp(test_serves), in_tmp(test_start_from_page), in_tmp(test_ends), in_tmp(test_home_starts), in_tmp(test_stop_command), in_tmp(test_open_page), in_tmp(test_private),
+    sys.exit(report([in_tmp(test_serves), in_tmp(test_start_from_page), in_tmp(test_ends), in_tmp(test_idle_from_serving), test_bind_no_lookup, in_tmp(test_home_starts), in_tmp(test_stop_command), in_tmp(test_open_page), in_tmp(test_private),
                      in_tmp(test_hand_over), in_tmp(test_lock_look), test_service_scope, in_tmp(test_outlives_service), in_tmp(test_power)]))

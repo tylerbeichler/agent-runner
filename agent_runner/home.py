@@ -56,6 +56,7 @@ import re
 import secrets
 import shutil
 import socket
+import socketserver
 import subprocess as sp
 import sys
 import threading
@@ -1124,6 +1125,11 @@ class HomeServer(ThreadingHTTPServer):
         if self.vitals.act is None:
             self.vitals.act = self.act_key  # the vitals page's + slot runs this Home's buttons
         super().__init__((bind, port), HomeHandler)
+
+    def server_bind(self) -> None:
+        """B1045: as WebServer's, with no getfqdn(bind): 5 s where the reverse lookup of 0.0.0.0 times out."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = str(self.server_address[0]), self.server_address[1]
 
     def act_key(self, key: str, name: str, arg: str) -> dict:
         """A Home button on a project named by its key (the vitals page's + slot)."""

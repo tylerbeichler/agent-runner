@@ -398,6 +398,8 @@ def serve(end: threading.Event, handed: bool = False) -> int:
                 print('the run page is off here ([run] web), or no port could be had')
                 return 1
         counted(srv, use)
+        with use.lock:
+            use.at = time.monotonic()  # B1045: idle from when a page can reach it, not from before a slow start
         live.write_text(str(os.getpid()), encoding='utf-8')
         why, idle = '', Idle(use)
         while not why:
