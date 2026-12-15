@@ -1,4 +1,5 @@
 """F767c: the gate pool (agent_runner/gate_pool.py) with fake gate commands."""
+import os
 import sys
 import tempfile
 import time
@@ -58,4 +59,5 @@ def t_flake():
     eq((r.status, r.failed), ('fail', ['test_y']), 'a test failing alone too fails the entry')
 
 
-sys.exit(report([t_side_by_side, t_cancel, t_flake]))
+# B1147: the side-by-side and cancel gates are POSIX shell (touch, seq, sleep), which cmd.exe has not
+sys.exit(report([t_flake] if os.name == 'nt' else [t_side_by_side, t_cancel, t_flake]))

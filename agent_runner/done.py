@@ -456,7 +456,8 @@ def keep_plan(tid: str, c) -> list[str]:
     read of the plan) are put back from HEAD and staged again. Only for a plan inside the repo."""
     cwd = c.root
     try:
-        rel = [str(Path(p).resolve().relative_to(Path(cwd).resolve())) for p in (c.todo, c.done)]
+        # B1147: as_posix, as git reads HEAD:plan\TODO.md as no file on Windows
+        rel = [Path(p).resolve().relative_to(Path(cwd).resolve()).as_posix() for p in (c.todo, c.done)]
     except ValueError:
         return []
     show = lambda ref: (r.stdout if not (r := git('show', ref, cwd=cwd)).returncode else None)

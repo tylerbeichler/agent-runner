@@ -38,7 +38,7 @@ def test_snapshot_spawns(tmp: Path) -> None:
     check(not calls, 'main_checkout is memoized')
     config.clear_git_cache()
     calls = count_runs(lambda: config.main_checkout(repo))
-    check(len(calls) == 2, 'after clear_git_cache it asks git again')
+    check(len(calls) == 2, 'after clear_git_cache it asks git again', calls)
 
 
 def test_snapshot_reuses_why(tmp: Path) -> None:

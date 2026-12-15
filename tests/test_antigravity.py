@@ -31,6 +31,10 @@ print(json.dumps({"conversation_id": "c1", "status": "SUCCESS", "response": "hi\
                   "usage": {"input_tokens": 12, "output_tokens": 3}}))
 '''
 
+if os.name == 'nt':  # B1147: the fake agy is a POSIX script, which Windows neither finds on PATH nor runs
+    print('SKIP: Windows')
+    raise SystemExit(0)
+
 tmp = Path(tempfile.mkdtemp(prefix='agy-test-'))
 bindir = tmp / 'bin'
 bindir.mkdir()

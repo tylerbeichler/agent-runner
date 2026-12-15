@@ -128,7 +128,7 @@ def test_uses(tmp: Path) -> None:
     c = load(repo_at(tmp / 'chain', base + 'fallback = ["opus", "codex:other", "gemini:pro"]\n'))
     with mock.patch('agent_runner.login.missing', lambda m, c: ''):
         eq((sched.agent_held(), FB.chain_next(MODEL)), ('', 'gemini:pro'), 'which a cap then passes over')
-        c = load(repo_at(tmp / 'chain2', base + 'fallback = ["opus", "gemini:pro"]\n', run=f'agent = "{sys.executable}"'))
+        c = load(repo_at(tmp / 'chain2', base + 'fallback = ["opus", "gemini:pro"]\n', run=f'agent = "{Path(sys.executable).as_posix()}"'))
         eq((claude_use.uses(c), FB.chain_next(MODEL)), (True, 'opus'), 'a fallback on a Claude Code that is here')
     c = Config(repo_at(tmp / 'flag'))
     c.run['model_flag'] = 'opus'
@@ -474,9 +474,9 @@ def test_chat(tmp: Path) -> None:
 
 def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix='no-claude-', dir=TMP_ROOT)).resolve()
-    if plat.WINDOWS:  # the links below need a privilege there
+    if plat.WINDOWS:  # the links below need a privilege there, and test_uses needs the PATH without claude they make
         print('SKIP: Windows')
-        return report([lambda: test_uses(tmp)])
+        return 0
     os.environ['PATH'] = path_without_claude(tmp)
     for k in (K.CONTROL_N_ENV, 'AGENT_RUNNER_CONFIG'):
         os.environ.pop(k, None)

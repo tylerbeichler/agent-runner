@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,7 +30,8 @@ here = Path(__file__).parent
 time.sleep(0.3)
 while (here / 'hold').exists():
     time.sleep(0.05)
-with open(here / 'ran', 'a') as f:
+(here / 'ran').mkdir(exist_ok=True)  # B1147: a file each, as Windows' append mode loses one of two at once
+with open(here / 'ran' / f'{time.time_ns()}-{os.getpid()}', 'w') as f:
     f.write(' '.join([os.environ.get('AGENT_SLOT', '-'), os.environ.get('PHONE', '-'), Path.cwd().name,
                       str(Path('work.txt').exists())]) + '\\n')
 """
@@ -59,11 +61,11 @@ class Hook:
 
     def ran(self) -> list[str]:
         f = self.dir / 'ran'
-        return f.read_text().splitlines() if f.exists() else []
+        return [line for p in sorted(f.iterdir()) for line in p.read_text().splitlines()] if f.exists() else []
 
     def fresh(self) -> Path:
         """Slot 1 on task/H1, with uncommitted work; nothing has run yet."""
-        (self.dir / 'ran').unlink(missing_ok=True)
+        shutil.rmtree(self.dir / 'ran', ignore_errors=True)
         d = slots_m.worktree(1, 'main')
         git(d, 'checkout', '-q', '-B', 'task/H1', 'main')
         (d / 'work.txt').write_text('x\n')

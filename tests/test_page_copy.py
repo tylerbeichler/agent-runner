@@ -55,4 +55,7 @@ check('"img/ball-320.png": "data:image/png;base64,' in out2, 'and one in a folde
 check(out2.index('<script') < out2.index('<img'), 'the map comes before the page script runs', out2[:300])
 plain = PC.inline_images(src).decode('utf-8')
 check('__pageImages' not in plain, 'a page with only literal src gets no map', plain[:300])
+check(PC._image_path(src, r'D:\shots\a.png') is not None and PC._image_path(src, 'C:/x/b.png') is not None,
+      'B1147: a Windows drive path names a file, not a URL scheme')
+check(PC._image_path(src, 'mailto:a@b') is None, 'and a scheme is still no file')
 sys.exit(1 if FAILED else 0)

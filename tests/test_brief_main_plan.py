@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -32,7 +33,7 @@ def test_worktree_plan_lacks_task() -> None:
             check('produced nothing' not in got, f'brief found from {root.name}', got[:200])
             has(got, 'make the thing', 'the task line from the main plan')
         run = Path(__file__).resolve().parent.parent / 'run'
-        r = subprocess.run([str(run), 'plan', 'brief', 'F9'], cwd=str(wt), capture_output=True, text=True)
+        r = subprocess.run([sys.executable, str(run), 'plan', 'brief', 'F9'], cwd=str(wt), capture_output=True, text=True)
         has(r.stdout + r.stderr, 'make the thing', '`run plan brief` inside the worktree reads the main plan')
         missing = BR.brief_for('F404', wt)
         check(BR.brief_missing(missing, 'F404'), 'F701: a task with no plan line anywhere reads as a missing brief')

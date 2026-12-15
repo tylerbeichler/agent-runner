@@ -30,6 +30,11 @@ def make(tmp: Path) -> Path:
     return repo
 
 
+def linked(p: Path) -> bool:
+    """A symlink, or on Windows the junction plat.link makes for a folder (B1147)."""
+    return p.is_symlink() or os.path.isjunction(p) if hasattr(os.path, 'isjunction') else p.is_symlink()
+
+
 def build(d: Path, mb: int) -> None:
     (d / 'build').mkdir(exist_ok=True)
     (d / 'build/out.o').write_bytes(b'x' * mb * 1_000_000)
@@ -43,7 +48,7 @@ def test_disk(tmp: Path):
 
     print('slot_max_gb')
     d = slots.worktree(1, 'main')
-    check((d / 'data').is_symlink(), 'the slot has its link')
+    check(linked(d / 'data'), 'the slot has its link')
     build(d, 1)
     check(not slots.trim(d, 'slot 1'), 'a slot under the cap is left warm (the 3 MB link does not count)')
     build(d, 3)
@@ -51,7 +56,7 @@ def test_disk(tmp: Path):
     check(not (d / 'build').exists() and (d / 'a.py').exists(), 'its build output goes, tracked files stay')
     has('\n'.join(said), r'slot 1: .* GB, over \[run\] slot_max_gb .*removed .*build/out\.o', 'and says so')
     slots.worktree(1, 'main')
-    check((d / 'data').is_symlink() and (repo / 'data/big.bin').exists(), 'the link comes back; its target was never touched')
+    check(linked(d / 'data') and (repo / 'data/big.bin').exists(), 'the link comes back; its target was never touched')
 
     print('over the cap, the stale parts go first')
     (d / 'build/old').mkdir(parents=True)

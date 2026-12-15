@@ -190,14 +190,14 @@ def test_claude_logins(e: Env):
         eq(CU.login_env(), {}, 'with no logins added a session runs on Claude Code\'s own login, unchanged')
         seen = []
         ok, where = L.claude_add('work', lambda env: seen.append(env.get('CLAUDE_CONFIG_DIR')) or True)
-        check(ok and where.endswith('claude/work') and seen == [where], 'claude /login runs in its own folder', where)
+        check(ok and Path(where).as_posix().endswith('claude/work') and seen == [where], 'claude /login runs in its own folder', where)
         L.claude_add('home', lambda env: True)
         eq([r['name'] for r in CU.logins()], ['default', 'work', 'home'], "Claude Code's own login stays first")
         eq(CU.login_env(), {}, 'a task runs on the default login')
         eq(CU.login_env('work'), {'CLAUDE_CONFIG_DIR': where}, 'a named login has its own CLAUDE_CONFIG_DIR')
         rc, out = run_login([], e)
         has(out, r'claude --as default \(default\)', 'run login lists the default')
-        has(out, r'claude --as work: .*claude/work', 'and the other logins')
+        has(out, r'claude --as work: .*claude[/\\]work', 'and the other logins')
         check(not L.claude_add('bad name', lambda env: True)[0], 'a name with a space is refused')
         with mock.patch.object(L, 'claude_add', lambda n: (True, 'x')):
             rc, out = run_login(['claude', '--as', 'x'], e)

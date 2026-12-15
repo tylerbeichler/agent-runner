@@ -403,7 +403,7 @@ def _end(s, tool) -> None:
     import signal
     for p in (tool, s.pid):
         try:
-            os.kill(p, signal.SIGKILL)
+            os.kill(p, getattr(signal, 'SIGKILL', signal.SIGTERM))  # B1147: Windows has no SIGKILL
         except (OSError, TypeError):
             pass
     s.wait()
@@ -475,7 +475,8 @@ def test_stall_default_ends_and_blocks():
                     s.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     pass
-                eq(s.returncode, -15, 'the session process really ended, by SIGTERM')
+                # B1147: Windows ends it by TerminateProcess, exit code 1, with no signal to read
+                eq(s.returncode, 1 if os.name == 'nt' else -15, 'the session process really ended, by SIGTERM')
                 with mock.patch.object(SA, 'ROOT', repo), mock.patch.object(ST, 'ROOT', repo), \
                         mock.patch.object(SA, 'C', types.SimpleNamespace(plan_external=False)), \
                         mock.patch.object(ST, 'C', types.SimpleNamespace(plan_external=False)), \

@@ -79,4 +79,5 @@ def t_holds_and_cut():
     eq(sched.RELEASE_READY, {}, 'no release is marked to hold the merges behind it')
 
 
-sys.exit(report([t_release_and_two_tasks_land, t_holds_and_cut]))
+# B1147: the landing test's fake gates are POSIX shell (touch, ls | wc), which cmd.exe has not
+sys.exit(report([t_holds_and_cut] if sys.platform == 'win32' else [t_release_and_two_tasks_land, t_holds_and_cut]))

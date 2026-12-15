@@ -221,6 +221,10 @@ def test_fetched():
             write(dep / change)
         age(d)
         run(root, d)
+        if b.exists() and not change:  # B1147: what kept it, on a system where this failed (Windows)
+            from agent_runner import build_output as BO
+            print('  kept by:', repr(git(dep, 'status', '--porcelain')), BO.held_files(dep),
+                  git(dep, 'rev-parse', '--show-toplevel'), dep.resolve())
         eq(b.exists(), bool(change), f'local change: {change}')
     root, d, _ = built()
     t = profile(d / 'target' / 'debug')
@@ -282,7 +286,7 @@ def test_sweep():
     check(not s_old.exists() and s_new.exists(), 'the newest incremental session stays')
     check(count == 5 and freed >= 500, f'counted: {count}, {freed}')
     eq(C.sweep_stale(d, cwds=lambda: ELSEWHERE), (0, 0), 'a second sweep removes nothing')
-    shutil.rmtree(root.parent)
+    shutil.rmtree(root.parent, ignore_errors=True)  # B1147: git's read-only objects stay on Windows; it is a temp dir
 
 
 def test_trim():
@@ -306,7 +310,7 @@ def test_trim():
     check(trees[busy][0].is_dir(), 'the busy worktree keeps its build')
     eq(res['removed'], [f'build:{idle}'], 'a busy id is refused')
     check(res['freed'] >= 1000, 'freed counted', res)
-    shutil.rmtree(root.parent)
+    shutil.rmtree(root.parent, ignore_errors=True)
 
 
 if __name__ == '__main__':

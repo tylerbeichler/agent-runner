@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+from pathlib import Path
 
 BROWSERS = ('chromium', 'chromium-browser', 'google-chrome', 'google-chrome-stable', 'chrome')
 SETTLE = 2.5     # seconds of real time after load, for the page's first reads and fades
@@ -50,7 +51,7 @@ def browser() -> str | None:
 def url_of(where: str) -> str:
     if re.match(r'^[a-z]+://', where):
         return where
-    return 'file://' + os.path.abspath(where)
+    return Path(os.path.abspath(where)).as_uri()  # B1147: file:///D:/x.html on Windows, not file://D:\x.html
 
 
 def flags(width: int, height: int, dark: bool) -> list[str]:

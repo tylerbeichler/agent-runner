@@ -191,5 +191,8 @@ def run_project(repair: bool) -> Path:
     return d
 
 
+if sys.platform == 'win32':  # B1147: the fake gates are POSIX shell (touch, ls | wc, grep), which cmd.exe has not
+    print('SKIP: Windows')
+    sys.exit(0)
 sys.exit(report([t_five_in_order, t_failing_middle_repaired, t_red_main_and_release, t_restart_and_flag,
                  t_run_drives_queue, t_run_repair_requeues]))

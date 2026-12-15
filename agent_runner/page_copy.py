@@ -486,7 +486,9 @@ def _image_path(src: Path, ref: str) -> Path | None:
     """B1119: the local file a page's picture reference names (relative to the page, a path or file:// URL);
     None for a remote, data: or other URL."""
     from urllib.parse import unquote, urlparse
-    if re.match(r'(?:[a-z][a-z0-9+.-]*:(?!//)|https?:|data:|//|#)', ref, re.I) and not ref.startswith('file:'):
+    drive = re.match(r'[a-z]:[\\/]', ref, re.I)  # B1147: a Windows path (D:\shots\a.png) is no URL scheme
+    if not drive and re.match(r'(?:[a-z][a-z0-9+.-]*:(?!//)|https?:|data:|//|#)', ref, re.I) \
+            and not ref.startswith('file:'):
         return None
     p = Path(unquote(urlparse(ref).path) if ref.startswith('file:') else unquote(ref.split('#')[0].split('?')[0]))
     if not str(p) or str(p) == '.':

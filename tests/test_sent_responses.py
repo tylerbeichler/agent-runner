@@ -142,6 +142,10 @@ def test_not_kept(tmp: Path) -> None:
         R.keep('F1', 't', 'q', 'q', str(n))
     eq([r['answer'] for r in R.recent()], [str(n) for n in range(R.KEEP + 2, 2, -1)], 'capped, newest first')
     eq(len(list(R.folder().iterdir())), R.KEEP, 'the old ones and the broken one are gone')
+    with mock.patch.object(R.time, 'time_ns', return_value=10 ** 19):  # B1147: a clock that has not moved (Windows)
+        R.keep('F1', 't', 'q', 'q', 'first')
+        R.keep('F1', 't', 'q', 'q', 'second')
+    eq([r['answer'] for r in R.recent()[:2]], ['second', 'first'], 'two in one clock step: both kept, newest first')
 
 
 def test_chat(tmp: Path) -> None:

@@ -33,7 +33,8 @@ def test_logins():
         eq(lg['password'], {'store': 'file'}, 'kept in a file when the keyring is off')
         f = tmp / 'state' / 'secrets' / 'login-apple-id-free.password'
         eq(f.read_text(), PW, 'the password file')
-        eq(f.stat().st_mode & 0o777, 0o600, 'the file is 0600')
+        if os.name != 'nt':  # B1147: Windows keeps only a read-only bit, never a 0600 mode
+            eq(f.stat().st_mode & 0o777, 0o600, 'the file is 0600')
         for p in (tmp / 'state').rglob('*'):
             if p.is_file() and p != f:
                 check(PW not in p.read_text(errors='replace'), f'no password in {p.name}')
@@ -59,10 +60,18 @@ def test_logins():
         raw = dump.read_text()
         check('LOGIN_USER' in raw and PW not in raw, 'use: no password on argv or in the environment (raw dump)')
         check(not any(PW in p.read_text(errors='replace') for p in tmp.rglob('run.log')), 'no password in a run.log')
-        out = Out()
-        L.run_with('apple-id-free', ['sh', '-c', '"$LOGIN_ASKPASS" "Password:"'], askpass=True, project='proj', out=out)
-        text = out.getvalue().decode()
-        check(PW not in text and D.HIDDEN in text, f'askpass: answered and hidden: {text!r}')
+        if os.name == 'nt':  # B1147: askpass needs a Unix socket, which run_with refuses on Windows in plain words
+            try:
+                L.run_with('apple-id-free', ['true'], askpass=True, project='proj', out=Out())
+                check(False, 'askpass is refused on Windows')
+            except D.Refused:
+                pass
+        else:
+            out = Out()
+            L.run_with('apple-id-free', ['sh', '-c', '"$LOGIN_ASKPASS" "Password:"'], askpass=True, project='proj',
+                       out=out)
+            text = out.getvalue().decode()
+            check(PW not in text and D.HIDDEN in text, f'askpass: answered and hidden: {text!r}')
 
         try:
             L.run_with('apple-id-free', ['true'], project='other', out=Out())

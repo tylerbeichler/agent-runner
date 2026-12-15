@@ -2,7 +2,7 @@
 
 `communicate` waits for a process like `pause_hold.communicate`, and ends the wait on the first of two rules:
 - inactivity (the main rule): no new output in its output file and no CPU used by its session (the process
-  group it started, Linux /proc) for `idle` seconds;
+  group it started, Linux /proc) for `idle` seconds; where /proc is not there to read, this rule is off;
 - total time (a high backstop): it ran `timeout` seconds.
 A pause's held time counts for neither. It raises `Quiet` (a TimeoutExpired) whose `rule` says which fired.
 """
@@ -70,6 +70,8 @@ def communicate(p, timeout: float | None, out=None, idle: float | None = None, p
     held0 = pause_hold.held_total(start)
     last, held_last = start, held0
     seen = (out_size(out), session_cpu(p.pid))
+    if seen[1] is None:
+        idle = None  # B1147: no CPU to read (Windows, macOS): busy and hung look alike, so only the total limit
     while True:
         now = time.time()
         held = pause_hold.held_total(now)

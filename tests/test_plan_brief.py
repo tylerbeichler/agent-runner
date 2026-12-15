@@ -86,8 +86,9 @@ def test_brief_outline():
         has(out, r'`src/ab\.py` \(301 lines\)\n  outline:\n    def one\(\):\n    def two\(\):',
             "a file over 300 lines has its outline under it")
         check(out.count('outline') == 1, 'a file of 300 lines, and one the task creates, get none')
-        has('\n'.join(plan_brief.outline('echo no {file} >&2; exit 3', 'src/ab.py', root)), r'failed: no src/ab\.py',
-            'a command that fails says so')
+        if sys.platform != 'win32':  # B1147: POSIX shell; cmd.exe takes `;` as text and the echo succeeds
+            has('\n'.join(plan_brief.outline('echo no {file} >&2; exit 3', 'src/ab.py', root)),
+                r'failed: no src/ab\.py', 'a command that fails says so')
 
 
 def outlines(texts):

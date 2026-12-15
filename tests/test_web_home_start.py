@@ -116,7 +116,7 @@ def test_web_open_f454a(tmp: Path) -> None:
     import socket
     from unittest import mock
     from agent_runner import page_only as P
-    taken = socket.create_server(('0.0.0.0', 0))
+    taken = socket.create_server(('127.0.0.1', 0))  # B1147: Windows lets 127.0.0.1 bind a port 0.0.0.0 holds
     try:
         asked = taken.getsockname()[1]
         srv, log, served = opened('here', port=asked)

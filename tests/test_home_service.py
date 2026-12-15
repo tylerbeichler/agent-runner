@@ -1408,7 +1408,7 @@ def test_install_held_registry(tmp: Path):
     check(ok, 'it goes on once the file is free')
     eq(len(tries), 3, 'tried again after each Enter')
     has('\n'.join(said), 'port 8411', 'the open run is named with its port')
-    has('\n'.join(said), str(p), 'and its folder')
+    check(str(p) in '\n'.join(said), 'and its folder', said)  # B1147: not has(): a Windows path is no regex
 
     def eof(_):
         raise EOFError

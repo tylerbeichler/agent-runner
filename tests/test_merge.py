@@ -500,7 +500,9 @@ def main() -> int:
                        lambda: test_release_holds(repo), lambda: test_foreign_folder(repo, Path(tmp)),
                        lambda: test_gated_moves(Path(tmp)), lambda: test_file_misses(Path(tmp)),
                        lambda: test_red_main(Path(tmp)), lambda: test_edits_held(Path(tmp)),
-                       lambda: test_research_queues(Path(tmp)), lambda: test_gate_hang(repo)])
+                       lambda: test_research_queues(Path(tmp)),
+                       # B1147: its gates are POSIX shell, and with no /proc there the idle rule is off (test_quiet)
+                       *([] if os.name == 'nt' else [lambda: test_gate_hang(repo)])])
 
 
 if __name__ == '__main__':

@@ -119,5 +119,6 @@ def test_fallback_releases_new_version():
 
 
 if __name__ == '__main__':
+    # B1147: Windows runs only a gh.exe for 'gh', so the stand-in script is never found there (the real gh is)
     sys.exit(report([test_dispatch_when_no_run, test_dispatch_refused, test_gh_release_none,
-                     test_fallback_releases_new_version]))
+                     *([] if sys.platform == 'win32' else [test_fallback_releases_new_version])]))

@@ -39,10 +39,14 @@ with tempfile.TemporaryDirectory() as tmp:
     print('a gate that only prints now and then is busy too')
     talk = 'import time,sys\nfor i in range(6):\n    print(i, flush=True); time.sleep(0.5)\n'
     eq(ends(talk, out, idle=1.2, total=30)[:2], ('ended', 0), 'output keeps it going')
-    print('a silent hung gate is stopped by the idle rule, long before the total limit')
-    rule, rc, took = ends('import time\ntime.sleep(60)\n', out, idle=1.2, total=30)
-    eq(rule, 'idle', 'stopped as hung')
-    check(took < 10, 'soon after the idle limit', took)
+    if quiet.session_cpu(0) is None:  # B1147: no /proc (Windows, macOS): the idle rule is off, the total one stops it
+        print('no CPU to read here: a silent gate runs to the total limit')
+        eq(ends('import time\ntime.sleep(60)\n', out, idle=1.2, total=4)[0], 'total', 'stopped by the total limit')
+    else:
+        print('a silent hung gate is stopped by the idle rule, long before the total limit')
+        rule, rc, took = ends('import time\ntime.sleep(60)\n', out, idle=1.2, total=30)
+        eq(rule, 'idle', 'stopped as hung')
+        check(took < 10, 'soon after the idle limit', took)
     print('the total limit stays as the backstop')
     eq(ends('import time\nwhile True: print(1, flush=True); time.sleep(0.1)\n', out, idle=1.2, total=2)[0], 'total',
        'a busy one is stopped at the total limit')

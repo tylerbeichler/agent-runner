@@ -169,7 +169,8 @@ def _inside(where: str, x: str) -> str:
     p = Path(x)
     if not x.strip() or p == Path('.'):
         return f'{where} has an empty entry: take it out'
-    if p.is_absolute() or x.startswith('~') or '..' in p.parts or p.parts[0] == '.git':
+    # B1147: p.anchor, not only is_absolute(): on Windows /etc/hosts (rooted, no drive) is not absolute
+    if p.is_absolute() or p.anchor or x.startswith('~') or '..' in p.parts or p.parts[0] == '.git':
         return f'{where}: {x!r} is not a path inside the project, so no worktree could have it'
     return ''
 
@@ -219,6 +220,9 @@ def _file(root: Path, table: str, key: str, v) -> str:
         if p.resolve() == main or main.resolve().is_relative_to(p.resolve()):
             return f'{where}: {v!r} is the whole project: name a folder in it'
         return _folder(where, p)
+    user = re.match(r'~[^/\\]+', v.strip()) if key not in ('rules', 'prompt') else None
+    if user and not Path(user[0]).expanduser().is_dir():  # B1147: Windows makes ~nobody a sibling of the home folder
+        return f'{where}: {user[0]} is no home folder on this machine'
     p = main / (Path(v) if key in ('rules', 'prompt') else Path(v.strip()).expanduser())
     if p.is_dir():
         return f'{where}: {v} is a folder, not a file'

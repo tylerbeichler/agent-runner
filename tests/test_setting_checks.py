@@ -295,9 +295,10 @@ with mock.patch.dict(os.environ, {'XDG_CONFIG_HOME': str(cfg)}), mock.patch.obje
 
 print('-- F625: Windows long paths')
 eq(SC._long(repo, '[run] home', top / 'runs', windows=False), '', 'off Windows nothing is done')
-check(not SC._git(repo, 'config', '--get', 'core.longpaths').stdout.strip(), 'and core.longpaths is left alone')
+# B1147: --local, as Git for Windows sets core.longpaths in its system config
+check(not SC._git(repo, 'config', '--local', '--get', 'core.longpaths').stdout.strip(), 'and core.longpaths is left alone')
 eq(SC._long(repo, '[run] home', Path('/x' * 200), windows=True), '', 'on Windows a deep folder is fine once longpaths is on')
 eq(git(repo, 'config', '--bool', 'core.longpaths'), 'true', 'which it turns on for the worktrees')
-git(repo, 'config', '--unset', 'core.longpaths')
+SC._git(repo, 'config', '--unset', 'core.longpaths')  # set here only off Git for Windows
 
 raise SystemExit(1 if FAILED else print('\nall checks passed'))

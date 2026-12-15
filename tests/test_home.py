@@ -275,7 +275,7 @@ eq(X.set_pin({'pinned': ['a']}, 'b', True)['pinned'], ['a', 'b'], 'pin')
 import time as _t  # noqa: E402
 for res, want in (({'ok': False}, None), ({'ok': True}, 'R1')):
     saved, did = [], []
-    X.pause_all_check(rows, use, lambda root, n, res=res: did.append(str(root)) or res, lambda: {'pause_all_at': True},
+    X.pause_all_check(rows, use, lambda root, n, res=res: did.append(Path(root).as_posix()) or res, lambda: {'pause_all_at': True},
                       lambda reg: saved.append(reg['paused_week']))
     end = _t.monotonic() + 5
     while not did and _t.monotonic() < end:

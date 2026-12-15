@@ -722,11 +722,20 @@ DISK_AT = [0.0]  # when `low_disk` last cleaned
 DISK_SAID = [False]
 
 
+def _linked(p: Path) -> bool:
+    """A symlink, or a Windows junction (os.path.isjunction is Python 3.12+)."""
+    return p.is_symlink() or getattr(os.path, 'isjunction', lambda _: False)(p)
+
+
 def usage(p: Path) -> tuple[int, float]:
-    """(bytes on disk, newest write) under `p`, symlinks not followed (a `links` target is not the slot's)."""
+    """(bytes on disk, newest write) under `p`, symlinks not followed (a `links` target is not the slot's), nor
+    the junctions plat.link makes for a folder on Windows, which os.walk would walk into (B1147)."""
     total, newest = 0, 0.0
-    walk = os.walk(p) if p.is_dir() and not p.is_symlink() else [(str(p.parent), [], [p.name])]
-    for root, _, files in walk:
+    if _linked(p):
+        return 0, 0.0
+    walk = os.walk(p) if p.is_dir() else [(str(p.parent), [], [p.name])]
+    for root, dirs, files in walk:
+        dirs[:] = [n for n in dirs if not _linked(Path(root, n))]
         for f in files:
             try:
                 st = os.lstat(os.path.join(root, f))
@@ -749,7 +758,7 @@ def stale_first(d: Path, split: int, least: int) -> list[tuple[float, int, Path]
     out: list[tuple[float, int, Path]] = []
 
     def add(p: Path, depth: int) -> None:
-        if p.is_symlink():
+        if _linked(p):
             return  # `links`, runner.toml: put there by `worktree`, not build output
         size, newest = usage(p)
         if p.is_dir() and size > split and depth < 3:

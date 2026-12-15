@@ -451,14 +451,14 @@ def test_device_file_f574(tmp: Path) -> None:
     repo = project(tmp)
     dev = tmp / 'xdg' / 'agent-runner'
     dev.mkdir(parents=True)
-    (dev / 'runner.toml').write_text(f'[run]\nhome = "{tmp}/devruns"\nslots = 7\n', encoding='utf-8')
+    (dev / 'runner.toml').write_text(f'[run]\nhome = "{tmp.as_posix()}/devruns"\nslots = 7\n', encoding='utf-8')
     env = {k: v for k, v in os.environ.items() if k != 'AGENT_RUNNER_HOME'}
     with mock.patch.dict(os.environ, {**env, 'XDG_CONFIG_HOME': str(tmp / 'xdg')}, clear=True):
         eq(CF.device_file(), dev / 'runner.toml', 'found under XDG_CONFIG_HOME')
         c = CF.Config(repo)
         eq(c.home, tmp / 'devruns', 'the device home')
         eq(c.run['slots'], 7, 'the device over runner.toml')
-        (repo / 'runner.local.toml').write_text(f'[run]\nhome = "{tmp}/localruns"\n', encoding='utf-8')
+        (repo / 'runner.local.toml').write_text(f'[run]\nhome = "{tmp.as_posix()}/localruns"\n', encoding='utf-8')
         eq(CF.Config(repo).home, tmp / 'localruns', 'runner.local.toml wins')
         src = CF.setting_sources(repo)
         eq((src[('run', 'test')], src[('run', 'slots')], src[('run', 'home')]), ('repo', 'device', 'local'), 'sources')

@@ -52,8 +52,10 @@ def _one_line(s) -> str:
 
 def keep(item: str, title: str, question: str, ask: str, answer: str, note: str = '') -> str:
     """Keep one response: its id, '' when it could not. Never raises: the answer it records is done already."""
-    rid = f'{time.time_ns()}-{os.getpid()}'
+    ns = time.time_ns()
     try:
+        while _file(rid := f'{ns}-{os.getpid()}').exists():
+            ns += 1  # B1147: Windows' clock moves in steps of a millisecond or more; a quick second one is newer
         _save({'id': rid, 'item': item, 'title': _one_line(title), 'question': question,
                'ask': ask, 'answer': answer, 'note': _one_line(note), 'at': time.time()})
         for f in _files()[KEEP:]:
