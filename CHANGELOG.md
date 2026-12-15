@@ -4,6 +4,7 @@ Semantic versioning; what counts as breaking is in [docs/SETUP.md](docs/SETUP.md
 
 ## Unreleased
 
+- Fixed: published release 0.128.1, which GitHub never started after the push; the runner now starts the release workflow itself when no run appeared 10 minutes after a release lands (B1146)
 ## 0.128.1 (2026-12-14)
 
 - Fixed: the stall check now flags a hung tool in sessions with MCP servers, and no longer flags a tool that burns a little CPU each look (B1145)
