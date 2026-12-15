@@ -4,6 +4,7 @@ Semantic versioning; what counts as breaking is in [docs/SETUP.md](docs/SETUP.md
 
 ## Unreleased
 
+- Changed: checked release 0.128.2 went out end to end on its own and the after-release check cleared it, with the dispatch fallback left idle (T135's skipped check) (T136)
 ## 0.128.2 (2026-12-14)
 
 - Fixed: checked that the release fallback starts the GitHub release workflow by hand on the live repo (B1146's skipped check) (T135)
