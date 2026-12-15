@@ -4,6 +4,7 @@ Semantic versioning; what counts as breaking is in [docs/SETUP.md](docs/SETUP.md
 
 ## Unreleased
 
+- Fixed: CI on Linux and Windows: the terminal and ttyd tests on Python 3.12, and on Windows the plan guard in done, slot sizes past junctions, sent responses in one clock step, links and voice paths outside the project, page pictures named by a drive path, shot's file URLs, build folders holding git clones, busy gates stopped as hung where CPU cannot be read, and LF checkouts (B1147)
 ## 0.128.3 (2026-12-14)
 
 - Added: a test plays a release GitHub skipped on push end to end: the runner starts the release workflow once, the new version publishes and the check clears (T137)
