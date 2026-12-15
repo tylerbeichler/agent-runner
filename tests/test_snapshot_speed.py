@@ -4,6 +4,7 @@
     python3 tests/test_snapshot_speed.py        (a temp repo, no agent, no network)
 """
 from __future__ import annotations
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -37,7 +38,9 @@ def test_snapshot_spawns(tmp: Path) -> None:
     calls = count_runs(lambda: [config.main_checkout(repo) for _ in range(20)])
     check(not calls, 'main_checkout is memoized')
     config.clear_git_cache()
-    calls = count_runs(lambda: config.main_checkout(repo))
+    # B1147: with no answers kept on disk (F653 keeps them on Windows), which would come back after the clear
+    with mock.patch.dict(os.environ, {'AGENT_RUNNER_GIT_ANSWERS': ''}):
+        calls = count_runs(lambda: config.main_checkout(repo))
     check(len(calls) == 2, 'after clear_git_cache it asks git again', calls)
 
 

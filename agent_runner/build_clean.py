@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import stat
 import subprocess as sp
 from pathlib import Path
 
@@ -21,6 +22,14 @@ from agent_runner.build_output import (CACHEDIR_SIGNATURE, CMAKE_FILES, NOTES, _
 BUILD_QUIET = 3 * 24 * 3600.0  # s with no write to any of a worktree's build output before it is old
 RUNNER_TREE = re.compile(r's\d+|merge\d*|fix\d+')
 TRIPLE = re.compile(r'(x86_64|i[3-6]86|aarch64|arm|thumb|wasm|riscv|powerpc|s390x|loongarch|mips|sparc)\w*(-[\w.]+){1,4}')  # x86_64-unknown-linux-gnu, wasm32-wasip1
+
+
+def rm_tree(p: Path) -> None:
+    """shutil.rmtree, and on Windows the read-only files too: git's objects in a repository CMake fetched (B1147)."""
+    def again(func, name, _):
+        os.chmod(name, stat.S_IWRITE)
+        func(name)
+    shutil.rmtree(p, **({'onerror': again} if os.name == 'nt' else {}))
 
 
 def _git(cwd: Path, *args: str) -> bytes | None:
@@ -166,7 +175,7 @@ def trees_of(p) -> list[Path]:
         return []
 
 
-def clean_builds(projects: list, off, cwds, now: float, size, rm=shutil.rmtree, said=None) -> list[tuple]:
+def clean_builds(projects: list, off, cwds, now: float, size, rm=rm_tree, said=None) -> list[tuple]:
     """Remove the old build output of each runner worktree of `projects` whose run is off: `off(project)` and
     `cwds()` (every process's working folder) say how things are now. Each folder is looked at again just before
     it goes. [(the worktree, folders removed, bytes freed)], those that lost something; `said` is called with each
@@ -354,7 +363,7 @@ def trim_plan(projects: list, cwds: list[str], size=_size) -> list[dict]:
     return out
 
 
-def trim_builds(chosen: list[str], plan: list[dict], cwds, rm=shutil.rmtree, size=_size) -> dict:
+def trim_builds(chosen: list[str], plan: list[dict], cwds, rm=rm_tree, size=_size) -> dict:
     """Remove the build output of the worktrees the person chose from a freshly made `trim_plan`: an id not on it
     is refused. Each folder is looked at again just before it goes, and a worktree a process started working in
     keeps the rest (`cwds()`). {'ok', 'out', 'freed', 'removed'}."""

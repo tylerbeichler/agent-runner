@@ -42,7 +42,7 @@ def project(root: Path, d: Path) -> V.Project:
     return V.Project(root, d.parent, root / '.runner', 'main', up=False, busy=set(), resume=set())
 
 
-def run(root: Path, d: Path, off=lambda p: True, cwds=lambda: ELSEWHERE, rm=shutil.rmtree) -> list:
+def run(root: Path, d: Path, off=lambda p: True, cwds=lambda: ELSEWHERE, rm=C.rm_tree) -> list:
     return C.clean_builds([project(root, d)], off, cwds, time.time(), V.du, rm)
 
 
