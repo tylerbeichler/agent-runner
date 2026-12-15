@@ -59,5 +59,65 @@ def test_gh_release_none():
         R._gh = old
 
 
+FAKE_GH = '''import json, sys, time
+from pathlib import Path
+st = Path(__file__).with_name('state.json')
+s = json.loads(st.read_text())
+a = sys.argv[1:]
+s['calls'].append(a)
+stamp = lambda t: time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(t))
+out, code = '', 0
+if a[:2] == ['release', 'view']:
+    out, code = (json.dumps({'publishedAt': stamp(s['released'])}), 0) if s['released'] else ('', 1)
+elif a[:2] == ['run', 'list']:
+    out = json.dumps(s['runs'])
+elif a[:2] == ['workflow', 'list']:
+    out = json.dumps([{'name': 'ci', 'path': '.github/workflows/ci.yml'},
+                      {'name': 'release', 'path': '.github/workflows/release.yml'}])
+elif a[:2] == ['workflow', 'run']:
+    # the dispatched release workflow finds a new version on main and publishes it
+    s['runs'].append({'databaseId': 7, 'name': 'release', 'createdAt': stamp(time.time()), 'conclusion': 'success'})
+    s['released'] = time.time()
+st.write_text(json.dumps(s))
+print(out)
+sys.exit(code)
+'''
+
+
+def test_fallback_releases_new_version():
+    """T137: a new version merged, GitHub starts no run for the push: the real gh_release, dispatch_release and
+    check_releases, through a stand-in `gh` on PATH, start the release workflow once and clear the check."""
+    import os
+    import time
+    with tempfile.TemporaryDirectory() as d:
+        bin_dir = Path(d) / 'bin'
+        bin_dir.mkdir()
+        gh = bin_dir / 'gh'
+        gh.write_text(f'#!{sys.executable}\n' + FAKE_GH, encoding='utf-8')
+        gh.chmod(0o755)
+        state = bin_dir / 'state.json'
+        state.write_text(json.dumps({'calls': [], 'runs': [], 'released': 0}), encoding='utf-8')
+        old_path = os.environ.get('PATH', '')
+        os.environ['PATH'] = f'{bin_dir}{os.pathsep}{old_path}'
+        try:
+            c = Conf(Path(d))
+            merged = time.time() - R.DISPATCH_AFTER - 60
+            f = _pend(c, merged)
+            filed = []
+            eq(R.check_releases(c, add=lambda a: filed.append(a) or 'B4'), [], 'no run for the push: nothing filed')
+            s = json.loads(state.read_text())
+            eq([a for a in s['calls'] if a[:2] == ['workflow', 'run']], [['workflow', 'run', 'release.yml']],
+               'only the release workflow is started, by hand, once')
+            check(json.loads(f.read_text()).get('dispatched', 0) > 0, 'the check stays pending, marked dispatched')
+            eq(R.check_releases(c, add=lambda a: filed.append(a) or 'B4'), [], 'the next look: still nothing filed')
+            check(not f.exists(), 'the dispatched run published the new version: the check clears')
+            s = json.loads(state.read_text())
+            eq(len([a for a in s['calls'] if a[:2] == ['workflow', 'run']]), 1, 'never started twice')
+            eq(filed, [], 'no fix task')
+        finally:
+            os.environ['PATH'] = old_path
+
+
 if __name__ == '__main__':
-    sys.exit(report([test_dispatch_when_no_run, test_dispatch_refused, test_gh_release_none]))
+    sys.exit(report([test_dispatch_when_no_run, test_dispatch_refused, test_gh_release_none,
+                     test_fallback_releases_new_version]))

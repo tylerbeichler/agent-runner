@@ -4,6 +4,7 @@ Semantic versioning; what counts as breaking is in [docs/SETUP.md](docs/SETUP.md
 
 ## Unreleased
 
+- Added: a test plays a release GitHub skipped on push end to end: the runner starts the release workflow once, the new version publishes and the check clears (T137)
 - Changed: checked release 0.128.2 went out end to end on its own and the after-release check cleared it, with the dispatch fallback left idle (T135's skipped check) (T136)
 ## 0.128.2 (2026-12-14)
 
