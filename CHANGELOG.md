@@ -4,6 +4,7 @@ Semantic versioning; what counts as breaking is in [docs/SETUP.md](docs/SETUP.md
 
 ## Unreleased
 
+- Fixed: checked that the release fallback starts the GitHub release workflow by hand on the live repo (B1146's skipped check) (T135)
 - Fixed: published release 0.128.1, which GitHub never started after the push; the runner now starts the release workflow itself when no run appeared 10 minutes after a release lands (B1146)
 ## 0.128.1 (2026-12-14)
 
