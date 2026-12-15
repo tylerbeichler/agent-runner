@@ -248,10 +248,11 @@ def test_frames() -> None:
 def test_windows() -> None:
     """B976: on Windows the plain pty terminal is refused in plain words, never a crash on pty or /dev/null."""
     real = TT.os.name
+    home = Path.home()  # B1147: before os.name is 'nt', or Python 3.12's Path makes a WindowsPath with no home
     TT.os.name = 'nt'
     try:
         try:
-            TT._spawn(Path.home())
+            TT._spawn(home)
             check(False, 'Windows: the plain terminal is refused')
         except D.Refused as e:
             check('not offered on Windows' in str(e), 'Windows: the refusal says so plainly', str(e))

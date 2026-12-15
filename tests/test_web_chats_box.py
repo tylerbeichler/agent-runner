@@ -269,7 +269,8 @@ def test_composer_keys_b120(tmp: Path) -> None:
     eq(W.ttyd_install_cmd(lambda t: t == 'pacman'), 'sudo pacman -S ttyd', 'Arch: pacman')
     eq(W.ttyd_install_cmd(lambda t: t == 'brew'), 'brew install ttyd', 'macOS: brew')
     eq(W.ttyd_install_cmd(lambda t: False), '', 'no package manager known: no command')
-    with mock.patch.object(W, 'ttyd_install_cmd', return_value='sudo pacman -S ttyd'):
+    # B1147: with_extras calls web_snapshot's own name, so the stand-in goes there, not on W (CI has apt, not pacman)
+    with mock.patch('agent_runner.web_snapshot.ttyd_install_cmd', return_value='sudo pacman -S ttyd'):
         eq(W.with_extras({'terminal_mode': 'install'}).get('ttyd_install'), 'sudo pacman -S ttyd',
            'the snapshot carries the install command when ttyd is missing')
         check('ttyd_install' not in W.with_extras({'terminal_mode': 'ttyd'}), 'and not when ttyd is there')
