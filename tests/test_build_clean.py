@@ -286,7 +286,7 @@ def test_sweep():
     check(not s_old.exists() and s_new.exists(), 'the newest incremental session stays')
     check(count == 5 and freed >= 500, f'counted: {count}, {freed}')
     eq(C.sweep_stale(d, cwds=lambda: ELSEWHERE), (0, 0), 'a second sweep removes nothing')
-    shutil.rmtree(root.parent, ignore_errors=True)  # B1147: git's read-only objects stay on Windows; it is a temp dir
+    C.rm_tree(root.parent)  # B1147: git's read-only objects too, on Windows
 
 
 def test_trim():
@@ -310,7 +310,7 @@ def test_trim():
     check(trees[busy][0].is_dir(), 'the busy worktree keeps its build')
     eq(res['removed'], [f'build:{idle}'], 'a busy id is refused')
     check(res['freed'] >= 1000, 'freed counted', res)
-    shutil.rmtree(root.parent, ignore_errors=True)
+    C.rm_tree(root.parent)
 
 
 if __name__ == '__main__':

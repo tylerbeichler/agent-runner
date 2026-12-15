@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from _check import check, eq, report
@@ -116,7 +117,8 @@ def test_web_open_f454a(tmp: Path) -> None:
     import socket
     from unittest import mock
     from agent_runner import page_only as P
-    taken = socket.create_server(('127.0.0.1', 0))  # B1147: Windows lets 127.0.0.1 bind a port 0.0.0.0 holds
+    # B1147: Windows lets 127.0.0.1 bind a port 0.0.0.0 holds, so there the port is held on 127.0.0.1
+    taken = socket.create_server(('127.0.0.1' if sys.platform == 'win32' else '0.0.0.0', 0))
     try:
         asked = taken.getsockname()[1]
         srv, log, served = opened('here', port=asked)
