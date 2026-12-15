@@ -3,6 +3,8 @@ name: release
 on:
   push:
     branches: [main]
+  # B1146: the runner starts it by hand when GitHub started no run for the push
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:

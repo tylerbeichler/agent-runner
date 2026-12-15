@@ -51,7 +51,8 @@ def _ts(s: str) -> float:
 
 def gh_release(since: float, cwd=None) -> tuple[str, str]:
     """('ok', '') when a GitHub release was published since `since`; ('failed', <log>) when a workflow run started
-    since then failed; else ('pending', '')."""
+    since then failed; ('none', '') when no release workflow run started since then at all (B1146: GitHub left the
+    push unrun); else ('pending', '')."""
     try:
         rel = json.loads(_gh(['release', 'view', '--json', 'publishedAt'], cwd) or '{}')
     except ValueError:
@@ -63,12 +64,37 @@ def gh_release(since: float, cwd=None) -> tuple[str, str]:
                           or '[]')
     except ValueError:
         runs = []
+    started = False
     for r in runs:
-        if _ts(r.get('createdAt', '')) >= since - 300 and r.get('conclusion') in ('failure', 'startup_failure') \
-                and re.search(r'release|publish', r.get('name') or '', re.I):
+        if _ts(r.get('createdAt', '')) < since - 300 or not re.search(r'release|publish', r.get('name') or '', re.I):
+            continue
+        started = True
+        if r.get('conclusion') in ('failure', 'startup_failure'):
             log = _gh(['run', 'view', str(r.get('databaseId')), '--log-failed'], cwd)
             return 'failed', f'{r.get("name", "workflow")} failed:\n' + log[-4000:]
-    return 'pending', ''
+    return ('pending' if started else 'none'), ''
+
+
+DISPATCH_AFTER = 600  # B1146: no release workflow run this long after the merge: start it by hand (workflow_dispatch)
+
+
+def dispatch_release(cwd=None) -> bool:
+    """B1146: GitHub sometimes starts no workflow for a push to main; start the project's release workflows on the
+    default branch instead. True when one started (a workflow without workflow_dispatch refuses, harmlessly)."""
+    try:
+        flows = json.loads(_gh(['workflow', 'list', '--json', 'name,path'], cwd) or '[]')
+    except ValueError:
+        flows = []
+    ran = False
+    for w in flows:
+        if re.search(r'release|publish', f'{w.get("name") or ""} {w.get("path") or ""}', re.I):
+            import subprocess
+            try:
+                ran = subprocess.run(['gh', 'workflow', 'run', Path(w.get('path') or '').name or w.get('name')], capture_output=True,
+                                     text=True, timeout=60, cwd=cwd).returncode == 0 or ran
+            except (OSError, subprocess.SubprocessError):
+                pass
+    return ran
 
 
 def release_fix_text(tid: str, title: str, log: str) -> str:
@@ -78,9 +104,10 @@ def release_fix_text(tid: str, title: str, log: str) -> str:
             + '. Read the workflow\'s failure log (gh run view --log-failed), fix it and publish the release.')
 
 
-def check_releases(c, now: float | None = None, released=gh_release, add=None) -> list[str]:
+def check_releases(c, now: float | None = None, released=gh_release, add=None, dispatch=dispatch_release) -> list[str]:
     """B942, after a V task lands: a release that exists clears its pending check, nothing filed; a failed release
-    workflow, or no release after RELEASE_WAIT, queues a B task to fix it with the failure log. Returns the ids queued."""
+    workflow, or no release after RELEASE_WAIT, queues a B task to fix it with the failure log. B1146: no release
+    workflow run at all DISPATCH_AFTER after the merge starts it once by hand. Returns the ids queued."""
     now = time.time() if now is None else now
     if add is None:
         from agent_runner.option_tasks import _plan_add as add
@@ -107,7 +134,12 @@ def check_releases(c, now: float | None = None, released=gh_release, add=None) -
         if state == 'ok':
             f.unlink(missing_ok=True)
             continue
-        if state != 'failed' and now - landed < RELEASE_WAIT:
+        if state == 'none' and now - landed >= DISPATCH_AFTER and not r.get('dispatched'):
+            r['dispatched'] = now if dispatch() else -now
+            if r['dispatched'] > 0:
+                f.write_text(json.dumps(r), encoding='utf-8')
+                continue
+        if state != 'failed' and now - max(landed, r.get('dispatched') or 0) < RELEASE_WAIT:
             f.write_text(json.dumps(r), encoding='utf-8')
             continue
         text = release_fix_text(tid, r.get('title') or tid, log)
